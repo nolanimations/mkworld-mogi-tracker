@@ -60,13 +60,28 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 }
 .bar .tag {
   font-size: 27px; color: #fff; width: 100%; height: 33px; line-height: 33px; padding: 0 6px;
-  overflow: hidden; text-overflow: ellipsis;
+  overflow-x: clip; overflow-y: visible; text-overflow: ellipsis;
 }
 .bar .score { font-size: 35px; color: #fff; }
 .bar .diff {
   width: 34px; margin: 0 -6px; align-self: center; text-align: center; z-index: 1;
   font-size: 15px; color: #ffe98a; --olw: 2px;
 }
+.bar { --mine-extra: 12px; }
+.bar:not(.ffa) { --cell-min: 82px; }
+.bar .diff.by-mine { margin: 0 2px; }
+.bar .cell.mine { padding-left: 10px; padding-right: 10px; min-width: calc(var(--cell-min) + var(--mine-extra)); }
+.bar.narrowest .cell.mine { flex-basis: calc(var(--cell-min) + var(--mine-extra)); }
+/* The overlay picks the roomiest spacing that still shows at full size in the OBS source */
+.bar.snug { --cell-min: 96px; --mine-extra: 0px; }
+.bar.roomy { --mine-extra: 0px; }
+.bar.snug .cell { padding: 7px 8px 6px; }
+.bar.snug .diff { width: auto; min-width: 34px; margin: 0 1px; }
+.bar.roomy { --cell-min: 112px; --cell-max: 170px; padding: 7px 12px; }
+.bar.roomy.few { --cell-min: 128px; --cell-max: 190px; }
+.bar.roomy .cell { padding: 7px 12px 6px; }    /* the same height: a 1920 × 120 source shows it just as big */
+.bar.roomy .diff { width: auto; min-width: 38px; margin: 0 2px; padding: 0 2px; }
+.bar.roomy .end { margin-left: 10px; padding: 0 12px 0 14px; }
 .bar .end {
   display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px;
   margin-left: 8px; padding: 0 12px 0 10px; border-left: 2px solid var(--edge);
@@ -87,7 +102,7 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 .list .rank.r1 { color: #ffe14a; }
 .list .rank.r2 { color: #cfe7ff; }
 .list .rank.r3 { color: #ffb37a; }
-.list .tag { font-size: 26px; color: #fff; padding: 3px 4px 3px 2px; max-width: 150px; overflow: hidden; }  /* custom tags */
+.list .tag { font-size: 26px; color: #fff; padding: 3px 4px 3px 2px; max-width: 150px; overflow-x: clip; overflow-y: visible; }  /* custom tags */
 .list.ffa .tag { max-width: 230px; }   /* full names */
 .bar.ffa .pos { margin-right: 0.3em; font-size: 0.62em; opacity: 0.85; }
 .list .score { font-size: 28px; color: #fff; text-align: right; }
@@ -101,7 +116,8 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 /* races left / points missing */
 .left {
   font-size: 22px; color: #2a1b00;
-  padding: 5px 12px 5px 10px; border-radius: 6px; transform: skewX(-12deg);
+  padding: 5px 14px 5px 10px; border-radius: 6px; transform: skewX(-12deg);
   background: linear-gradient(180deg, var(--gold-1), var(--gold-3)); box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
 }
+.left .at { margin-right: 0.1em; }
 .missing { font-size: 19px; color: #ff7a70; }

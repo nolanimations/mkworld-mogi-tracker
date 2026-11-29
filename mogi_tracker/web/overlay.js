@@ -14,6 +14,7 @@
   }
 
   const floor3 = (x) => Math.floor(x * 1000) / 1000;   // do NOTTT round up
+  const SPACINGS = ["roomy", "snug"];                    // roomiest first, without either: the tightest
 
   function fit() {
     root.style.transform = "none";
@@ -36,10 +37,26 @@
       bar.classList.remove(mode);
       return w;
     };
-    const narrow = widthWith("narrowest"), wide = widthWith("widest");
-    const rootBox = root.getBoundingClientRect();
-    const frame = rootBox.width - bar.getBoundingClientRect().width;   // pad
-    const s = floor3(Math.min(innerHeight / rootBox.height, innerWidth / (narrow + frame)));
+    const measure = () => {
+      const narrow = widthWith("narrowest"), wide = widthWith("widest");
+      const rootBox = root.getBoundingClientRect();
+      const frame = rootBox.width - bar.getBoundingClientRect().width;   // pad
+      return { narrow, wide, frame, s: floor3(Math.min(innerHeight / rootBox.height, innerWidth / (narrow + frame))) };
+    };
+    bar.classList.remove(...SPACINGS);
+    let m = measure();
+    if (!bar.classList.contains("ffa")) {
+      for (const spacing of SPACINGS) {
+        bar.classList.add(spacing);
+        const roomier = measure();
+        if (roomier.s >= m.s) {
+          m = roomier;
+          break;
+        }
+        bar.classList.remove(spacing);
+      }
+    }
+    const { narrow, wide, frame, s } = m;
     const width = Math.min(Math.max(innerWidth / s - frame, narrow), wide);
     bar.style.width = `${width}px`;
     root.style.left = `${Math.max(0, (innerWidth - (width + frame) * s) / 2)}px`;
@@ -107,6 +124,7 @@
       pageTimer = setTimeout(() => draw(last), PAGE_SECONDS * 1000 - (Date.now() % (PAGE_SECONDS * 1000)));
     }
     const box = el("div", (layout === "list" ? "list" : "bar") + (ffa ? " ffa" : ""));
+    if (!ffa && teams.length <= 3) box.classList.add("few");        // even wider cells, if roomy fits (fit)
     teams.forEach((t, i) => {
       const diff = i && t.gap !== null ? `+${t.gap}` : null;
       const cell = el("div", "cell" + (t.mine ? " mine" : ""));
@@ -115,7 +133,7 @@
         cell.append(el("span", "rank r" + t.rank, t.rank), el("span", "tag", t.short || t.tag), el("span", "score", t.total));
         if (diff) cell.append(el("span", "seam", diff));
       } else {
-        if (diff) box.append(el("span", "diff", diff));
+        if (diff) box.append(el("span", "diff" + (t.mine || teams[i - 1].mine ? " by-mine" : ""), diff));
         const tag = el("span", "tag", t.short || t.tag);
         if (ffa) tag.prepend(el("span", "pos", t.rank));
         cell.append(tag, el("span", "score", t.total));
@@ -125,7 +143,9 @@
     const end = el("div", "end");
     const r = state.race;
     if (r.delta) end.append(el("span", "missing", (r.delta < 0 ? "−" : "+") + Math.abs(r.delta)));
-    end.append(el("span", "left", `@${r.left}`));
+    const left = el("span", "left");
+    left.append(el("span", "at", "@"), String(r.left));
+    end.append(left);
     box.append(end);
     root.style.transform = "none";
     root.replaceChildren(box);

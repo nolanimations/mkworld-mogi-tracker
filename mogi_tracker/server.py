@@ -34,7 +34,8 @@ class _Server(ThreadingHTTPServer):
 
 FONTS_CSS = (
     '@font-face{font-family:"MKRace";src:url("/font/race");font-display:block;font-style:italic;size-adjust:128%;}\n'
-    '@font-face{font-family:"MKFallback";src:url("/font/fallback");font-display:block;font-style:normal;}\n'
+    # characters Racers Delight doesn't have (¢, ★, Greek, kana...): sized so its capitals match Racers Delight's
+    '@font-face{font-family:"MKFallback";src:url("/font/fallback");font-display:block;font-style:normal;size-adjust:116%;}\n'
     '@font-face{font-family:"MKScore";src:url("/font/score");font-display:block;font-style:normal;}\n'
 )
 
