@@ -38,6 +38,9 @@ FIELD_CROPS = {"name": (1267, 1667), "total": (1735, 1830), "gain": (1650, 1745)
 
 CONTESTED = 0.6
 TEAM_ROW_SATURATION = 90
+TEAM_TEXT_DARKER = 25
+TEAM_ROW_WHITE = 0.02     # share of near-white pixels
+TEAM_NAME_WHITE = 0.003
 TEAM_BOARD_ROWS = 7
 TEAM_BOARD_FRAMES = 2
 POINTS_TABLE_24 = [15, 12, 10, 9, 9, 8, 8, 7, 7, 6, 6, 6, 5, 5, 5, 4, 4, 4, 3, 3, 3, 2, 2, 1]
@@ -242,7 +245,7 @@ def crop_field(img, kind, top, team=False):
     if y0 < 0 or y0 + CROP_H > img.shape[0]:
         return None
     crop = img[y0:y0 + CROP_H, x0:x1]
-    return white_text(crop) if team and dark_text_row(crop) else crop
+    return white_text(crop) if team and dark_text_row(crop, kind) else crop
 
 
 def rank_at(img, top, team=False):
@@ -259,7 +262,7 @@ def team_board(img, tops):
         y0 = int(round(top + CROP_TOP_IN_ROW))
         x0, x1 = FIELD_CROPS["name"]
         if 0 <= y0 and y0 + CROP_H <= img.shape[0]:
-            rows += dark_text_row(img[y0:y0 + CROP_H, x0:x1])
+            rows += dark_text_row(img[y0:y0 + CROP_H, x0:x1], "name")
     return rows >= TEAM_BOARD_ROWS
 
 
@@ -280,15 +283,15 @@ class TeamMode:
         return team or self.on
 
 
-def dark_text_row(crop):
+def dark_text_row(crop, kind="name"):
     """A strongly coloured crop with dark text and no white in it"""
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
     if np.median(hsv[..., 1]) < TEAM_ROW_SATURATION:
         return False
     light = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB)[..., 0].astype(np.float32)
     bg = np.median(light)
-    white = (light > bg + 45).mean() > 0.03 or (crop.min(axis=2) > 215).mean() > 0.02
-    return not white and (light < bg - 30).mean() > 0.03
+    white = (light > bg + 45).mean() > 0.03 or (crop.min(axis=2) > 215).mean() > (TEAM_NAME_WHITE if kind == "name" else TEAM_ROW_WHITE)
+    return not white and (light < bg - TEAM_TEXT_DARKER).mean() > 0.03
 
 
 def white_text(crop):
