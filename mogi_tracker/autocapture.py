@@ -167,7 +167,7 @@ class Watcher:
 
     # loop
     def _run(self):
-        feed = capture.Feed(self.source, self.monitor, self.camera)
+        feed = capture.Feed(self.source, self.monitor, self.camera, stopped=self._stop.is_set)
         det = Detector()
         kept = []
         lookback = collections.deque(maxlen=max(1, round(LOOKBACK_SECONDS * IDLE_RATE)))
@@ -177,6 +177,8 @@ class Watcher:
                 t0 = time.monotonic()
                 try:
                     frame = feed.grab(KEEP_FROM_X)
+                    if frame is None:
+                        break
                 except capture.CaptureError as e:
                     if not failing:
                         self._error(str(e))

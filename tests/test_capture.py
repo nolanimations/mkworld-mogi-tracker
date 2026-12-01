@@ -145,3 +145,32 @@ def test_auto_capture_watches_the_picked_camera(monkeypatch):
     c._do_settings({"source": "camera", "camera": "Elgato HD60 X", "auto_capture": True})
     c._do_settings({"camera": "Webcam"})
     assert made == [(("camera", 1), "Elgato HD60 X"), (("camera", 1), "Webcam")]
+
+
+def test_closing_the_camera_waits_for_a_read_that_is_still_going():
+    capture.check_camera("camera", "Webcam")
+    reading, done = threading.Event(), threading.Event()
+
+    def slow_read():
+        with capture._lock:
+            reading.set()
+            done.wait(1)
+
+    threading.Thread(target=slow_read, daemon=True).start()
+    reading.wait(1)
+    closer = threading.Thread(target=capture.release, daemon=True)
+    closer.start()
+    closer.join(0.2)
+    assert closer.is_alive() and capture.camera_size() is not None
+    done.set()
+    closer.join(1)
+    assert not closer.is_alive() and capture.camera_size() is None
+
+
+def test_a_stopped_watcher_does_not_open_the_camera_again():
+    stopped = threading.Event()
+    feed = capture.Feed("camera", 1, "Webcam", stopped=stopped.is_set)
+    assert feed.grab() is not None
+    capture.release()
+    stopped.set()
+    assert feed.grab() is None and capture.camera_size() is None

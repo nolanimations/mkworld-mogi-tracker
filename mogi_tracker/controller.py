@@ -462,12 +462,12 @@ class Controller:
                     "overlay_layout", "background", "player_points"):
             if key in data and (key not in settings.OPTIONS or data[key] in settings.OPTIONS[key]):
                 self.settings[key] = data[key]
+        self._save_settings()
+        self._sync_watcher()
         if (self.settings["source"], self.settings["camera"]) != before:
             capture.release()
             if self.settings["source"] == "camera":
                 threading.Thread(target=self._check_camera, args=(self.settings["camera"],), daemon=True).start()
-        self._save_settings()
-        self._sync_watcher()
 
     def _check_camera(self, camera):
         """Open a camera right away in case of errors, this way they won't pop up after a capture"""

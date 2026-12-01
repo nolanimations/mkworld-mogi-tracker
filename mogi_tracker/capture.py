@@ -120,7 +120,7 @@ def _read_camera(source, camera):
     """The newest frame (BGR) of the camera, call with _lock held"""
     global _camera, _camera_for, _camera_size
     if _camera_for != (source, camera):
-        release()
+        _release()
     for attempt in range(2):
         if _camera is None:
             _camera = _open_camera(source, camera)
@@ -131,7 +131,7 @@ def _read_camera(source, camera):
         if ok and frame is not None:
             _camera_size = (frame.shape[1], frame.shape[0])
             return frame
-        release()
+        _release()
     raise _busy(source, camera, "gave nothing")
 
 
@@ -247,8 +247,8 @@ def _frames(source, count, monitor, camera=""):
 class Feed:
     """One frame at a time for the autocapture watcher as a BGR ndarray"""
 
-    def __init__(self, source="monitor", monitor=1, camera=""):
-        self.source, self.monitor, self.camera = source, monitor, camera
+    def __init__(self, source="monitor", monitor=1, camera="", stopped=lambda: False):
+        self.source, self.monitor, self.camera, self.stopped = source, monitor, camera, stopped
         self._sct = None
 
     def grab(self, x_from=0):
@@ -261,6 +261,8 @@ class Feed:
                 raise CaptureError("The test video gave nothing.")
         else:
             with _lock:
+                if self.stopped():
+                    return None
                 frame = _read_camera(self.source, self.camera)
             _check_camera_shape(frame, self.source, self.camera)
         return frame[:, int(x_from * frame.shape[1] / 1920):]
@@ -325,6 +327,12 @@ def stream(source="monitor", count=BURST_COUNT, monitor=1, camera=""):
 
 
 def release():
+    with _lock:
+        _release()
+
+
+def _release():
+    """Call with _lock held"""
     global _camera, _camera_for
     if _camera is not None:
         try:
