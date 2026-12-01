@@ -17,8 +17,10 @@
   const SPACINGS = ["roomy", "snug"];                    // roomiest first, without either: the tightest
 
   function fit() {
+    resetTags();
     root.style.transform = "none";
     root.style.left = "0px";
+    root.style.width = "";
     const bar = root.querySelector(".bar");
     if (bar) bar.style.width = "";
     if (fixedScale > 0) {
@@ -26,8 +28,7 @@
       return;
     }
     if (!bar) {
-      const { width: w, height: h } = root.getBoundingClientRect();
-      if (w && h) root.style.transform = `scale(${floor3(Math.min(innerWidth / w, innerHeight / h))})`;
+      fitList(root.querySelector(".list"));
       return;
     }
     // bar
@@ -63,21 +64,76 @@
     root.style.transform = `scale(${s})`;
   }
 
-  function shrinkTags() {
+  const LIST_PAGE = 12;
+
+  function fitList(list) {
+    if (!list) return;
+    root.style.width = "max-content";
+    list.style.width = "";
+    const cells = list.querySelectorAll(".cell");
+    const step = cells.length ? cells[0].offsetHeight + parseFloat(getComputedStyle(list).rowGap) : 0;
+    const fullHeight = root.getBoundingClientRect().height + (LIST_PAGE - cells.length) * step;
+    const tags = [...list.querySelectorAll(".tag")];
+    list.classList.add("narrowest");
+    tags.forEach((t) => { t.style.fontSize = `${smallestOf(t)}px`; });
+    const narrowest = root.getBoundingClientRect().width;
+    tags.forEach((t) => { t.style.fontSize = ""; });
+    list.classList.remove("narrowest");
+    const frame = root.getBoundingClientRect().width - list.getBoundingClientRect().width;   // pad
+    const s = floor3(Math.min(innerHeight / fullHeight, innerWidth / narrowest));
+    root.style.width = `${innerWidth / s}px`;
+    list.style.width = `${innerWidth / s - frame}px`;
+    root.style.transform = `scale(${s})`;
+  }
+
+  // names that don't fit shrink a little, and if that isn't enough they slide back and forth
+  const SHRINK_TO = 0.75;
+  const SLIDE_SPEED = 30, SLIDE_HOLD = 1500;
+  const smallestOf = (tag) => Math.round(parseFloat(getComputedStyle(tag).fontSize) * SHRINK_TO);
+
+  function tagFor(text) {
+    const tag = el("span", "tag"), name = el("span", "name");
+    name.append(el("span", "run", text));
+    tag.append(name);
+    return tag;
+  }
+
+  function resetTags() {
+    for (const tag of root.querySelectorAll(".tag")) {
+      tag.querySelector(".run").getAnimations().forEach((a) => a.cancel());
+      tag.classList.remove("slides");
+      tag.style.fontSize = tag.querySelector(".name").style.width = "";
+    }
+  }
+
+  function fitTags() {
     const range = document.createRange();
     const scale = root.getBoundingClientRect().width / root.offsetWidth || 1;
     for (const tag of root.querySelectorAll(".bar .tag, .list .tag")) {
-      tag.style.fontSize = "";
+      const name = tag.querySelector(".name"), run = tag.querySelector(".run");
       const style = getComputedStyle(tag);
       const room = tag.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      let size = parseFloat(style.fontSize);
-      range.selectNodeContents(tag);
-      while (range.getBoundingClientRect().width / scale > room && size > 13) tag.style.fontSize = `${--size}px`;
+      const full = parseFloat(style.fontSize), smallest = smallestOf(tag);
+      const used = () => { range.selectNodeContents(tag); return range.getBoundingClientRect().width / scale; };
+      let size = full;
+      while (used() > room && size > smallest) tag.style.fontSize = `${--size}px`;
+      const over = used() - room;
+      if (over < 1) continue;
+      tag.classList.add("slides");
+      name.style.width = `${run.getBoundingClientRect().width / scale - over}px`;
+      const slide = (over / SLIDE_SPEED) * 1000, total = 2 * (SLIDE_HOLD + slide), at = (ms) => ms / total;
+      run.animate([
+        { transform: "none", offset: 0 },
+        { transform: "none", offset: at(SLIDE_HOLD), easing: "ease-in-out" },
+        { transform: `translateX(${-over}px)`, offset: at(SLIDE_HOLD + slide) },
+        { transform: `translateX(${-over}px)`, offset: at(2 * SLIDE_HOLD + slide), easing: "ease-in-out" },
+        { transform: "none", offset: 1 },
+      ], { duration: total, iterations: Infinity });
     }
   }
 
   const SHUFFLE = { duration: 520, easing: "cubic-bezier(.2,.8,.2,1)" };
-  const PAGE = 8, PAGE_SECONDS = 5;   // FFA bar
+  const PAGE = 8, PAGE_SECONDS = 5;
   const FLIP = { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" };
   let last = null, pageTimer = null, shownPage = null;
 
@@ -115,8 +171,9 @@
     }
     clearTimeout(pageTimer);
     let flipped = false;
-    if (ffa && layout !== "list" && teams.length > PAGE) {
-      const pages = Math.ceil(teams.length / PAGE), size = Math.ceil(teams.length / pages);
+    const perPage = layout === "list" ? LIST_PAGE : PAGE;
+    if (teams.length > perPage && (ffa || layout === "list")) {
+      const pages = Math.ceil(teams.length / perPage), size = Math.ceil(teams.length / pages);
       const page = Math.floor(Date.now() / (PAGE_SECONDS * 1000)) % pages;
       flipped = shownPage !== null && page !== shownPage;
       shownPage = page;
@@ -130,11 +187,11 @@
       const cell = el("div", "cell" + (t.mine ? " mine" : ""));
       if (t.key) cell.dataset.key = t.key;
       if (layout === "list") {
-        cell.append(el("span", "rank r" + t.rank, t.rank), el("span", "tag", t.short || t.tag), el("span", "score", t.total));
+        cell.append(el("span", "rank r" + t.rank, t.rank), tagFor(t.short || t.tag), el("span", "score", t.total));
         if (diff) cell.append(el("span", "seam", diff));
       } else {
         if (diff) box.append(el("span", "diff" + (t.mine || teams[i - 1].mine ? " by-mine" : ""), diff));
-        const tag = el("span", "tag", t.short || t.tag);
+        const tag = tagFor(t.short || t.tag);
         if (ffa) tag.prepend(el("span", "pos", t.rank));
         cell.append(tag, el("span", "score", t.total));
       }
@@ -150,7 +207,7 @@
     root.style.transform = "none";
     root.replaceChildren(box);
     fit();
-    shrinkTags();
+    fitTags();
     if (flipped) {        // next page: the players swipe in from the right, one after another
       box.querySelectorAll(".cell, .diff").forEach((node, i) => node.animate(
         [{ opacity: 0, transform: "translateX(36px)" }, { opacity: 1, transform: "none" }], { ...FLIP, delay: i * 22 }));
@@ -178,7 +235,7 @@
       else connect();
     }).catch(() => setTimeout(reconnect, 3000));
   }
-  addEventListener("resize", () => { fit(); shrinkTags(); });
+  addEventListener("resize", () => { fit(); fitTags(); });
   Promise.all(["italic 20px MKRace", "20px MKFallback", "20px MKScore"].map((f) => document.fonts.load(f, "A1★")))
     .catch(() => {}).then(() => ping().then((now) => { run = now; }).catch(() => {})).then(connect);
 })();

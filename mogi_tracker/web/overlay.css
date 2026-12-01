@@ -60,7 +60,7 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 }
 .bar .tag {
   font-size: 27px; color: #fff; width: 100%; height: 33px; line-height: 33px; padding: 0 6px;
-  overflow-x: clip; overflow-y: visible; text-overflow: ellipsis;
+  overflow-x: clip; overflow-y: visible;
 }
 .bar .score { font-size: 35px; color: #fff; }
 .bar .diff {
@@ -90,7 +90,7 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 /* list version */
 .list { display: inline-flex; flex-direction: column; gap: 6px; }
 .list .cell {
-  position: relative; display: grid; grid-template-columns: 38px minmax(34px, auto) minmax(58px, auto); column-gap: 12px;
+  position: relative; display: grid; grid-template-columns: 38px minmax(34px, 1fr) minmax(58px, auto); column-gap: 12px;
   align-items: center; height: 46px; padding: 0 50px 0 8px; border-radius: 999px;
   background: var(--pill); box-shadow: inset 0 0 0 2px var(--edge);
 }
@@ -102,8 +102,11 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 .list .rank.r1 { color: #ffe14a; }
 .list .rank.r2 { color: #cfe7ff; }
 .list .rank.r3 { color: #ffb37a; }
-.list .tag { font-size: 26px; color: #fff; padding: 3px 4px 3px 2px; max-width: 150px; overflow-x: clip; overflow-y: visible; }  /* custom tags */
-.list.ffa .tag { max-width: 230px; }   /* full names */
+.list .tag { font-size: 26px; color: #fff; padding: 3px 4px 3px 2px; overflow-x: clip; overflow-y: visible; }
+.list.narrowest .tag { max-width: 150px; }   /* custom tags */
+.list.narrowest.ffa .tag { max-width: 120px; }   /* full names */
+.tag.slides .name { display: inline-block; text-align: left; clip-path: inset(-12px 0 -12px 0); }
+.tag.slides .run { display: inline-block; }
 .bar.ffa .pos { margin-right: 0.3em; font-size: 0.62em; opacity: 0.85; }
 .list .score { font-size: 28px; color: #fff; text-align: right; }
 .list .seam {
