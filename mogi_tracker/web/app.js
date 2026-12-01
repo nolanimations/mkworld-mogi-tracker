@@ -106,9 +106,7 @@
     const items = [];
     if (state.updated) {
       const n = el("div", "notice note");
-      // NOTE TO SELF REMOVE THIS AFTER SHIPPING 1.0.8
-      n.append(el("p", "", `Successfully updated to ${state.version}. The list overlay's suggested source size is now `
-        + `${OVERLAY_SIZE.list}, if you use it set your OBS browser source to match`));
+      n.append(el("p", "", `Successfully updated to ${state.version}`));
       const log = el("button", "pill-btn gold", "See changelog");
       log.addEventListener("click", () => post("changelog"));
       const ok = el("button", "pill-btn ghost", "OK");
