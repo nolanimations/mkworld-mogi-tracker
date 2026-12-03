@@ -131,7 +131,7 @@ def make_controller(monkeypatch):
     c.busy = c.cancelled = False
     monkeypatch.setattr(settings, "save", lambda s: s)
     monkeypatch.setattr(c, "changed", lambda: None, raising=False)
-    monkeypatch.setattr(controller.Controller, "_save_last_capture", staticmethod(lambda frames, record: None))
+    monkeypatch.setattr(controller.Controller, "_keep_capture", lambda self, frames, record: None)
     return c
 
 

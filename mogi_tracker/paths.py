@@ -20,6 +20,3 @@ def data_dir() -> Path:
     base.mkdir(parents=True, exist_ok=True)
     return base
 
-
-def last_capture_dir() -> Path:
-    return data_dir() / "last_capture"

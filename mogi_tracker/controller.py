@@ -1,6 +1,5 @@
 # time to glue
 import itertools
-import json
 import logging
 import os
 import shutil
@@ -8,11 +7,7 @@ import threading
 import time
 import webbrowser
 
-import cv2
-import numpy as np
-from PIL import Image
-
-from . import __version__, autocapture, capture, hotkey, ocr, paths, settings, updates
+from . import __version__, autocapture, capture, hotkey, ocr, paths, records, settings, updates
 from . import session as places_session, session_classic
 
 log = logging.getLogger(__name__)
@@ -22,7 +17,10 @@ LOW_RES = 1080  # a camera picture under this many lines: 24p tends to fail (720
 
 
 class Controller:
-    lobby_pending = False       # Auto player count was switched on mid-mogi: the next capture decides
+    lobby_pending = False
+    resume = None
+    records = None
+    mogi_saver = None
     def __init__(self):
         first_run = not settings.exists()
         self.settings = settings.load()
@@ -47,7 +45,10 @@ class Controller:
         self.updating = False
         self.quit = None
         self.overlay_file = ""
-        self.updated = self._just_updated(first_run)   # this version, on its first start after an update
+        self.updated = self._just_updated(first_run)   # this version
+        self.records, self.mogi_saver = records.Records(), records.MogiSaver()
+        self.resume = self._unfinished_mogi()
+        shutil.rmtree(paths.data_dir() / "last_capture", ignore_errors=True)
         threading.Thread(target=self._warm_up, daemon=True).start()
         threading.Thread(target=self._check_update, daemon=True).start()
         self._sync_watcher()
@@ -72,10 +73,78 @@ class Controller:
                 "overlay_file": self.overlay_file,
                 "version": __version__,
                 "updated": self.updated,
+                "resume": self.resume and self._resume_info(),
                 "update": self.update and {"version": self.update["version"], "updating": self.updating,
                                            "auto": updates.can_install(self.update) and self.quit is not None},
             })
             return st
+
+    # mogi in progress
+    def _unfinished_mogi(self):
+        saved = records.load_mogi(self.settings["scoring"])
+        if not saved:
+            return None
+        info = saved[0].race_info()
+        return saved if info["grand"] and info["left"] > 0 else None
+
+    def _resume_info(self):
+        session, saved = self.resume
+        info = session.race_info()
+        return {"race": info["number"], "of": info["of"], "minutes": int((time.time() - saved) // 60)}
+
+    def _save_mogi(self):
+        with self.lock:
+            if not self.mogi_saver or (self.resume and not self.session.race_info()["grand"]):
+                return
+            self.mogi_saver.save(self.session, self.settings["scoring"])
+
+    def _do_resume(self, data):
+        if not self.resume:
+            return {"ok": False}
+        if data.get("apply"):
+            self.session = self.resume[0]
+            self.lobby_pending = False
+            self._save_settings()
+            info = self.session.race_info()
+            self.say(f"Resuming last mogi (race {info['number']} of {info['of']})", "good")
+        self._note("continue" if data.get("apply") else "no continue")
+        self.resume = None
+        return None
+
+    def _note(self, what, **details):
+        if self.records:
+            self.records.note(what, self.session.race_info()["number"], **details)
+
+    _NOTED_SETTINGS = ("lobby", "format", "auto_lobby", "auto_format", "races", "player_points", "my_tag", "auto_accept")
+
+    def _note_action(self, action, data, out):
+        if action in ("adjust", "custom_tag"):
+            self._note(action, **{k: data.get(k) for k in ("tag", "points", "create", "key") if k in data}, ok=out.get("ok"))
+        elif action == "undo":
+            self._note(action, label=out.get("label"))
+        elif action in ("bank_all", "reset"):
+            self._note(action)
+        elif action == "settings":
+            picked = {k: data[k] for k in self._NOTED_SETTINGS if k in data}
+            if picked:
+                self._note("settings", **picked)
+
+    def _do_report(self, _):
+        st = self.session.snapshot(self.settings["my_tag"])
+        used = {k: self.settings.get(k) for k in ("scoring", "lobby", "format", "races", "auto_lobby", "auto_format",
+                                                  "auto_capture", "auto_accept", "player_points", "my_tag", "source",
+                                                  "camera")}
+        used["camera_size"] = capture.camera_size()
+        try:
+            path = records.save_report(st, used)
+        except OSError as e:
+            log.warning("could not save a report: %s", e)
+            self.say(f"Could not save the report: {e}", "bad")
+            return {"ok": False}
+        log.info("report saved: %s", path.name)
+        records.reveal(path)
+        self.say(f"Saved {path.name} to {path.parent.name}", "good")
+        return None
 
     def changed(self):
         with self.changed_cond:
@@ -204,9 +273,9 @@ class Controller:
                 self.say("Capture cancelled")
                 return
             seconds = time.perf_counter() - start
-            self._save_last_capture(frames, {"lobby": lobby, "seconds": round(seconds, 2), "players": result["players"],
-                                             "merged": result["merged"], "warnings": result["warnings"],
-                                             "frames_read": result["frames_read"]})
+            self._keep_capture(frames, {"lobby": lobby, "seconds": round(seconds, 2), "players": result["players"],
+                                        "merged": result["merged"], "warnings": result["warnings"],
+                                        "frames_read": result["frames_read"]})
             players = result["players"]
             if len(players) * MIN_SHARE < lobby:
                 found = f"only {len(players)} players detected" if players else "no results found"
@@ -224,12 +293,14 @@ class Controller:
             if shots is not None:
                 shots.close()
             self.busy = False
+            self._save_mogi()
             self.changed()
 
     def _apply(self, players, lobby, tidy, auto=False):
         with self.lock:
             if auto and self.session.same_board(players):
                 return     # already captured
+            self.resume = None      # this is a new mogi
             before = (self.session.lobby, self.session.format)
             detect = self._detect_lobby()
             self.session.apply_capture(players, tidy_board=tidy, lobby=lobby if detect else None,
@@ -255,20 +326,12 @@ class Controller:
         else:
             self.say((picked + ("Scores copied." if copied else "")).strip(), "good")
 
-    @staticmethod
-    def _save_last_capture(frames, record):
-        """Helps diagnosing any malformed captures"""
+    def _keep_capture(self, frames, record):
+        """Helps diagnosing malformed captures, and bug reports"""
         try:
-            folder = paths.last_capture_dir()
-            shutil.rmtree(folder, ignore_errors=True)
-            folder.mkdir(parents=True, exist_ok=True)
-            for i, img in enumerate(frames):
-                if isinstance(img, np.ndarray):
-                    img = Image.fromarray(cv2.cvtColor(np.ascontiguousarray(img), cv2.COLOR_BGR2RGB))
-                img.convert("RGB").save(folder / f"frame_{i}.jpg", "JPEG", quality=90)
-            (folder / "result.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
-        except OSError as e:
-            log.warning("could not save the last capture: %s", e)
+            self.records.keep_capture(frames, record, self.session.race_info()["number"])
+        except Exception as e:
+            log.warning("could not keep the capture: %s", e)
 
     # auto-capture
     def _sync_watcher(self):
@@ -300,7 +363,7 @@ class Controller:
             if outcome.get("missed") and outcome.get("seen", 0) * 4 < lobby:
                 log.info("auto-capture: no scoreboard after all (%s players read)", outcome.get("seen", 0))
                 return
-            self._save_last_capture(outcome.get("frames", []), {
+            self._keep_capture(outcome.get("frames", []), {
                 "lobby": lobby, "auto": True, "missed": bool(outcome.get("missed")),
                 "players": outcome.get("players", []), "warnings": outcome.get("warnings", [])})
             if outcome.get("failed"):
@@ -316,6 +379,7 @@ class Controller:
             self.say(f"Capture failed: {e}", "bad")
         finally:
             self.busy = False
+            self._save_mogi()
             self.changed()
 
     def _auto_error(self, text):
@@ -332,7 +396,14 @@ class Controller:
         if self.busy and action in self._BLOCKED_WHILE_BUSY:   # scores are about to change manually
             return {"ok": False, "error": "busy"}
         with self.lock:
+            if action == "suggestion":
+                shown = next((s for s in self.session.suggestions if s["id"] == data.get("id")), None)
             out = handler(data) or {"ok": True}
+            if action == "suggestion" and shown:
+                self._note("suggestion", kind=shown["kind"], text=shown["text"], apply=bool(data.get("apply")))
+            else:
+                self._note_action(action, data, out)
+        self._save_mogi()
         self.changed()
         return out
 
@@ -405,8 +476,10 @@ class Controller:
         if label:
             self._save_settings()
             self.say(f"Undone: {label}")
+        return {"ok": bool(label), "label": label}
 
     def _do_reset(self, _):
+        self.resume = None
         self.session.reset()
         self.say("New mogi, scores cleared")
 
@@ -504,9 +577,7 @@ class Controller:
         self.changed()
 
     def _do_open_folder(self, data):
-        folder = paths.last_capture_dir()
-        folder.mkdir(parents=True, exist_ok=True)
-        os.startfile(folder)   # noqa S606
+        os.startfile(records.captures_dir())   # noqa S606
 
     def _do_open_licences(self, _):
         root = paths.bundle_root()

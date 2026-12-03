@@ -477,7 +477,7 @@ kbd {
 .keycap { font-size: 15px; padding: 9px 13px; min-width: 44px; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
 .check input { width: 17px; height: 17px; accent-color: var(--accent); }
-.credits { margin: 14px 0 0; padding-top: 14px; border-top: 1.5px solid var(--drawer-line); font-size: 11.5px; line-height: 1.5; color: var(--drawer-faint); }
+.credits { margin: 0; padding-top: 14px; border-top: 1.5px solid var(--drawer-line); font-size: 11.5px; line-height: 1.5; color: var(--drawer-faint); }
 .credits p { margin: 0; }
 .credits .beta { margin-bottom: 6px; font-size: 12.5px; font-weight: 700; color: var(--drawer-text); }
 .link-btn { border: 0; padding: 0; background: none; color: var(--drawer-muted); font-size: inherit; text-decoration: underline; }

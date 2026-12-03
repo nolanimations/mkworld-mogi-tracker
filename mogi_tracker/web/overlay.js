@@ -86,9 +86,10 @@
     root.style.transform = `scale(${s})`;
   }
 
-  // names that don't fit shrink a little, and if that isn't enough they slide back and forth
+  // names that don't fit shrink: on the bar only a little, and if that isn't enough they slide back and forth
   const SHRINK_TO = 0.75;
   const SLIDE_SPEED = 30, SLIDE_HOLD = 1500;
+  const OUTLINE = 2.6;   // --olw in overlay.css
   const smallestOf = (tag) => Math.round(parseFloat(getComputedStyle(tag).fontSize) * SHRINK_TO);
 
   function tagFor(text) {
@@ -103,6 +104,8 @@
       tag.querySelector(".run").getAnimations().forEach((a) => a.cancel());
       tag.classList.remove("slides");
       tag.style.fontSize = tag.querySelector(".name").style.width = "";
+      tag.style.removeProperty("--olw");
+      tag.style.removeProperty("--shrunk");
     }
   }
 
@@ -116,6 +119,15 @@
       const full = parseFloat(style.fontSize), smallest = smallestOf(tag);
       const used = () => { range.selectNodeContents(tag); return range.getBoundingClientRect().width / scale; };
       let size = full;
+      if (tag.closest(".list")) {
+        if (used() > room) tag.style.fontSize = `${(size = Math.floor((full * room) / used()))}px`;
+        while (used() > room && size > 1) tag.style.fontSize = `${--size}px`;
+        if (size < full) {
+          tag.style.setProperty("--olw", `${(OUTLINE * size) / full}px`);
+          tag.style.setProperty("--shrunk", size / full);
+        }
+        continue;
+      }
       while (used() > room && size > smallest) tag.style.fontSize = `${--size}px`;
       const over = used() - room;
       if (over < 1) continue;

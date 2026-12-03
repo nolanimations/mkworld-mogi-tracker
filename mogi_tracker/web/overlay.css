@@ -36,7 +36,7 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
     calc(var(--olw) * 0.383) calc(var(--olw) * -0.924) 0 var(--olc),
     calc(var(--olw) * 0.707) calc(var(--olw) * -0.707) 0 var(--olc),
     calc(var(--olw) * 0.924) calc(var(--olw) * -0.383) 0 var(--olc),
-    2px 4px 0 rgba(0, 0, 0, 0.4);
+    calc(var(--shrunk, 1) * 2px) calc(var(--shrunk, 1) * 4px) 0 rgba(0, 0, 0, 0.4);
 }
 .score, .diff, .missing { font-family: var(--f-score); }
 

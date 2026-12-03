@@ -114,6 +114,18 @@
       n.append(log, ok);
       items.push(n);
     }
+    if (state.resume) {
+      const r = state.resume, ago = r.minutes < 1 ? "just now" : r.minutes === 1 ? "a minute ago" :
+        r.minutes < 60 ? `${r.minutes} minutes ago` : "over an hour ago";
+      const n = el("div", "notice note");
+      n.append(el("p", "", `Continue last mogi? (race ${r.race} of ${r.of}, ${ago})`));
+      const yes = el("button", "pill-btn gold", "Continue");
+      yes.addEventListener("click", () => post("resume", { apply: true }));
+      const no = el("button", "pill-btn ghost", "No");
+      no.addEventListener("click", () => post("resume", { apply: false }));
+      n.append(yes, no);
+      items.push(n);
+    }
     const up = state.update;
     if (up && laterUpdate !== up.version) {
       const n = el("div", "notice note");
@@ -591,7 +603,8 @@
   }
   $("btn-overlay-copy").addEventListener("click", () => copyField("btn-overlay-copy", "overlay-url"));
   $("btn-overlay-file-copy").addEventListener("click", () => copyField("btn-overlay-file-copy", "overlay-file"));
-  $("btn-last").addEventListener("click", () => post("open_folder", { which: "last" }));
+  $("btn-last").addEventListener("click", () => post("open_folder"));
+  $("btn-report").addEventListener("click", () => post("report"));
   $("btn-licences").addEventListener("click", () => post("open_licences"));
 
   fontsReady().then(connect);
