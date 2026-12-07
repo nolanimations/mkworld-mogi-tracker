@@ -39,6 +39,7 @@ FIELD_CROPS = {"name": (1267, 1667), "total": (1735, 1830), "gain": (1650, 1745)
 CONTESTED = 0.6
 TEAM_ROW_SATURATION = 90
 TEAM_TEXT_DARKER = 25
+TEAM_TEXT_BRIGHTER = 45   # white text on a team row (as in dark_text_row)
 TEAM_ROW_WHITE = 0.02     # share of near-white pixels
 TEAM_NAME_WHITE = 0.003
 TEAM_BOARD_ROWS = 7
@@ -283,6 +284,22 @@ class TeamMode:
         return team or self.on
 
 
+def _darker(crop):
+    """My own capture card has HDR so direct capture COMPLETELY blows out the colours, which could make teammode unreadable
+    This should kinda fix it"""
+    light = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB)[..., 0].astype(np.float32)
+    best = np.median(light) - light
+    channels = cv2.split(crop.astype(np.float32))
+    if np.percentile(best, 97) > TEAM_TEXT_DARKER or any(np.percentile(ch - np.median(ch), 97) > TEAM_TEXT_BRIGHTER
+                                                         for ch in channels):
+        return best
+    for ch in channels:
+        d = np.median(ch) - ch
+        if np.percentile(d, 97) > np.percentile(best, 97):
+            best = d
+    return best
+
+
 def dark_text_row(crop, kind="name"):
     """A strongly coloured crop with dark text and no white in it"""
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
@@ -290,14 +307,13 @@ def dark_text_row(crop, kind="name"):
         return False
     light = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB)[..., 0].astype(np.float32)
     bg = np.median(light)
-    white = (light > bg + 45).mean() > 0.03 or (crop.min(axis=2) > 215).mean() > (TEAM_NAME_WHITE if kind == "name" else TEAM_ROW_WHITE)
-    return not white and (light < bg - TEAM_TEXT_DARKER).mean() > 0.03
+    white = (light > bg + TEAM_TEXT_BRIGHTER).mean() > 0.03 or (crop.min(axis=2) > 215).mean() > (TEAM_NAME_WHITE if kind == "name" else TEAM_ROW_WHITE)
+    return not white and (_darker(crop) > TEAM_TEXT_DARKER).mean() > 0.03
 
 
 def white_text(crop):
     """Dark text on a coloured row -> white text on a dark row"""
-    light = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB)[..., 0].astype(np.float32)
-    darker = np.clip((np.median(light) - light - 12) * 10, 0, 255)
+    darker = np.clip((_darker(crop) - 12) * 10, 0, 255)
     text = (35 + darker * (220 / 255)).astype(np.uint8)
     return cv2.merge([text, text, text])
 

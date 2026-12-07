@@ -169,7 +169,7 @@ def _downloads() -> Path:
 
 def _private(text):
     home = str(Path.home())
-    for variant in {home, home.replace("\\", "/")}:
+    for variant in sorted({home, home.replace("\\", "/"), home.replace("\\", "\\\\")}, key=len, reverse=True):   # \\ in reprs
         text = re.sub(re.escape(variant), "~", text, flags=re.IGNORECASE)
     return text
 

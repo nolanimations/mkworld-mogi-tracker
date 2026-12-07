@@ -16,6 +16,7 @@ def row(bg_bgr, text, text_bgr, outline_bgr=None):
 
 ORANGE_OBS, RED_TEXT_OBS = (43, 70, 229), (40, 40, 160)
 ORANGE_CARD, RED_TEXT_CARD = (50, 84, 254), (52, 60, 210)        # brighter reds
+ORANGE_BLOWN, RED_TEXT_BLOWN = (20, 83, 255), (7, 33, 248)
 
 
 def contrast(crop):
@@ -23,17 +24,19 @@ def contrast(crop):
     return np.median(light) - np.percentile(light, 2)
 
 
-@pytest.mark.parametrize("bg, fg", [(ORANGE_OBS, RED_TEXT_OBS), (ORANGE_CARD, RED_TEXT_CARD)], ids=["obs", "capture card"])
+@pytest.mark.parametrize("bg, fg", [(ORANGE_OBS, RED_TEXT_OBS), (ORANGE_CARD, RED_TEXT_CARD), (ORANGE_BLOWN, RED_TEXT_BLOWN)],
+                         ids=["obs", "capture card", "blown out red"])
 def test_dark_text_on_a_team_row_is_found_also_with_little_contrast(bg, fg):
     crop = row(bg, "xc Amity", fg)
     assert ocr.dark_text_row(crop)
 
 
-def test_the_capture_card_row_is_in_the_range_that_was_missed_before(monkeypatch):
-    crop = row(ORANGE_CARD, "xc Amity", RED_TEXT_CARD)
-    assert 25 < contrast(crop) < 30
-    monkeypatch.setattr(ocr, "TEAM_TEXT_DARKER", 30)
-    assert not ocr.dark_text_row(crop)
+def test_blown_out_red_text_is_found_though_it_is_hardly_darker_and_comes_out_clear():
+    crop = row(ORANGE_BLOWN, "xc Amity", RED_TEXT_BLOWN)
+    assert contrast(crop) < ocr.TEAM_TEXT_DARKER
+    assert ocr.dark_text_row(crop)
+    light = ocr.white_text(crop)[..., 0]
+    assert np.percentile(light, 99) > 200 and np.median(light) < 60
 
 
 def test_your_own_row_in_white_is_left_alone_even_with_a_one_letter_name_on_yellow():

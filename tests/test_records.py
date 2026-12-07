@@ -131,8 +131,9 @@ def test_a_report_has_the_captures_journal_standings_and_a_private_log(monkeypat
     c = make_controller(monkeypatch, played(3))
     c._keep_capture([frame(0)], {"lobby": 12, "players": board(3)})
     home = str(Path.home())
-    (paths.data_dir() / "tracker.log").write_text(f"loaded {home}\\model.onnx and {home.replace(chr(92), '/')}/x\n",
-                                                  encoding="utf-8")
+    escaped = home.replace("\\", "\\\\")
+    (paths.data_dir() / "tracker.log").write_text(f"loaded {home}\\model.onnx and {home.replace(chr(92), '/')}/x\n"
+                                                  f"module from '{escaped}\\\\gen'\n", encoding="utf-8")
     assert c.act("report", {})["ok"]
     (report,) = tmp_path.glob("mogi-report-*.zip")
     with zipfile.ZipFile(report) as z:
@@ -141,7 +142,8 @@ def test_a_report_has_the_captures_journal_standings_and_a_private_log(monkeypat
                 "settings.json", "info.json", "tracker.log"} <= names
         assert not any(n.endswith(".pickle") for n in names)
         log_text = z.read("tracker.log").decode("utf-8")
-        assert home.lower() not in log_text.lower() and "~\\model.onnx" in log_text and "~/x" in log_text
+        assert Path.home().name.lower() not in log_text.lower()
+        assert "~\\model.onnx" in log_text and "~/x" in log_text and "'~\\\\gen'" in log_text
         assert json.loads(z.read("standings.json"))["race"]["number"] == 3
         used = json.loads(z.read("settings.json"))
         assert "port" not in used and "hotkey" not in used and used["format"] == c.settings["format"]
