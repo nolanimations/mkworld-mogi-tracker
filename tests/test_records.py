@@ -106,6 +106,21 @@ def test_only_the_last_captures_are_kept(monkeypatch):
     assert min(e["capture"] for e in json.loads((folder / "journal.json").read_text("utf-8"))) == 4
 
 
+def test_a_24p_capture_keeps_the_frame_furthest_down_the_board_not_the_last(monkeypatch):
+    c = make_controller(monkeypatch)
+    rows = lambda *ranks: [{"rank": r} for r in ranks]
+    bottom = records_ocr_deepest([rows(1, 2, 12), rows(11, 12, 24), rows(1, 2, 12), []])
+    assert bottom == 1
+    c._keep_capture([frame(10), frame(200), frame(10), frame(10)], {"lobby": 24, "players": board(1)}, bottom)
+    with Image_open(records.captures_dir() / "0001_2.jpg") as img:
+        assert abs(img.getpixel((5, 5))[0] - 200) < 8
+
+
+def records_ocr_deepest(frame_rows):
+    from mogi_tracker import ocr
+    return ocr.deepest(frame_rows)
+
+
 def Image_open(path):
     from PIL import Image
     return Image.open(path)

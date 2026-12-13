@@ -492,6 +492,11 @@ def merge_frames(frame_rows):
     return players, warnings
 
 
+def deepest(frame_rows):
+    reach = [max((r.get("rank") or 0 for r in rows), default=0) for rows in frame_rows]
+    return reach.index(max(reach)) if reach and max(reach) else None
+
+
 def _gain_too_big(p):
     return p["gain"] > POINTS_TABLE_24[min(p["rank"], 24) - 1]
 

@@ -226,6 +226,56 @@ button { cursor: pointer; }
 .flags { display: flex; gap: 4px; }
 .flags i { width: 19px; height: 11px; border-radius: 999px; background: var(--flag-off); }
 .flags i.done { background: linear-gradient(180deg, var(--gold-1), var(--gold-3)); box-shadow: inset 0 0 0 1.5px var(--gold-edge), 0 2px 0 var(--drop); }
+/* track pills */
+:root { --card: url("/card-mask.svg") 0 0 / 100% 100% no-repeat; }
+.flags.tracks { align-items: center; gap: 5px; }
+.flags .trk {
+  position: relative; flex: none; width: 35px; height: 21px; border-radius: 13% / 21%; outline: none;
+  box-shadow: 0 2px 0 var(--drop); opacity: 0.6; transition: opacity 0.15s;
+}
+.flags.many .trk { width: 26px; height: 16px; }
+.flags .trk.done, .flags .trk.next, .flags .trk:hover, .flags .trk:focus-visible { opacity: 1; }
+.flags .trk.done { box-shadow: 0 0 0 1.5px var(--gold-edge), 0 2px 0 var(--drop); }
+.flags .trk.next { box-shadow: 0 0 0 2px var(--yellow), 0 2px 0 var(--drop); }
+.trk > img, .trk > b { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.trk > img, .trk-pic > img, .trk-pic > .trk-route, .trk-from img { -webkit-mask: var(--card); mask: var(--card); }
+.trk > b {
+  font-family: var(--f-race); font-style: italic; font-weight: 400; font-size: 10px; line-height: 21px;
+  text-align: center; color: #fff; background: var(--flag-off); overflow: hidden;
+}
+.flags.many .trk > b { font-size: 8px; line-height: 16px; }
+.trk-big {
+  position: absolute; top: -4px; left: 50%; z-index: 30; width: 220px; padding: 6px;
+  border-radius: 14px; background: var(--drawer-bg); box-shadow: 0 0 0 1.5px var(--glass-edge), 0 10px 28px rgba(0, 0, 0, 0.5);
+  transform: translateX(-50%) scale(0.16); transform-origin: top center; opacity: 0; pointer-events: none;
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.14s;
+}
+.trk:hover .trk-big, .trk:focus-visible .trk-big { transform: translateX(-50%) scale(1); opacity: 1; }
+.trk-pic { position: relative; display: block; aspect-ratio: 204 / 124; border-radius: 13% / 21%; }
+.trk-pic.blank { background: var(--flag-off); }
+.trk-pic > img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+/* intermission */
+.trk-route {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: inherit;
+  font-family: var(--f-race); font-style: italic; font-size: 9px; line-height: 1; white-space: nowrap; color: #fff;
+  background: rgba(0, 0, 0, 0.38); --olw: 1.2px;
+  text-shadow: var(--olw) 0 0 var(--ink), calc(-1 * var(--olw)) 0 0 var(--ink), 0 var(--olw) 0 var(--ink),
+    0 calc(-1 * var(--olw)) 0 var(--ink), var(--olw) var(--olw) 0 var(--ink), calc(-1 * var(--olw)) var(--olw) 0 var(--ink),
+    var(--olw) calc(-1 * var(--olw)) 0 var(--ink), calc(-1 * var(--olw)) calc(-1 * var(--olw)) 0 var(--ink);
+}
+.flags .trk.route {
+  width: auto; min-width: 35px; padding: 0 4px; display: flex; align-items: center; justify-content: center;
+  background: var(--flag-off);
+}
+.flags.many .trk.route { min-width: 26px; padding: 0 3px; }
+.trk.route > img { position: absolute; inset: 0; filter: brightness(0.6); -webkit-mask: none; mask: none; }   /* stretched */
+.trk > .trk-route { position: relative; inset: auto; background: none; }
+.flags.many .trk > .trk-route { font-size: 7px; --olw: 1px; }
+.trk-pic > .trk-route { font-size: 30px; --olw: 2.4px; background: rgba(0, 0, 0, 0.3); }
+.trk-cap { display: flex; flex-direction: column; gap: 3px; padding: 7px 4px 3px; }
+.trk-name { font-family: var(--f-race); font-style: italic; font-size: 18px; line-height: 1.1; color: #fff; }
+.trk-from { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--drawer-muted); }
+.trk-from img { width: 36px; height: 22px; object-fit: cover; }
 .race-note {
   font-weight: 800; font-size: 13px; padding: 5px 13px; border-radius: 999px;
   color: #fff; background: var(--red); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
@@ -477,6 +527,8 @@ kbd {
 .keycap { font-size: 15px; padding: 9px 13px; min-width: 44px; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
 .check input { width: 17px; height: 17px; accent-color: var(--accent); }
+.check.off { opacity: 0.45; cursor: default; }
+.check.off input { cursor: default; }
 .credits { margin: 0; padding-top: 14px; border-top: 1.5px solid var(--drawer-line); font-size: 11.5px; line-height: 1.5; color: var(--drawer-faint); }
 .credits p { margin: 0; }
 .credits .beta { margin-bottom: 6px; font-size: 12.5px; font-weight: 700; color: var(--drawer-text); }

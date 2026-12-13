@@ -80,9 +80,7 @@
     $("races-num").textContent = r.of;
     $("races-down").disabled = r.of <= 1;
     $("races-up").disabled = r.of >= 32;
-    const flags = $("flags");
-    if (flags.children.length !== r.of) flags.replaceChildren(...Array.from({ length: r.of }, () => el("i")));
-    [...flags.children].forEach((f, i) => f.classList.toggle("done", i < r.number));
+    drawFlags(r);
     const note = $("race-note");
     note.hidden = r.delta === 0;
     if (r.delta) {
@@ -90,6 +88,61 @@
       note.textContent = `${n} point${n === 1 ? "" : "s"} ${r.delta < 0 ? "missing" : "too many"}`;
     }
   }
+
+  let flagsDrawn = "";
+
+  function drawFlags(r) {
+    const flags = $("flags"), tr = state.tracks || { on: false, races: {} };
+    const key = JSON.stringify([r.of, r.number, tr.on, tr.races]);
+    if (key === flagsDrawn) return;
+    flagsDrawn = key;
+    flags.classList.toggle("tracks", tr.on);
+    flags.classList.toggle("many", r.of > 16);
+    flags.replaceChildren(...Array.from({ length: r.of }, (_, i) => {
+      const t = tr.on ? tr.races[String(i + 1)] : null;
+      if (!t) return el("i", i < r.number ? "done" : "");
+      const pill = el("span", "trk" + (i < r.number ? " done" : "") + (i === r.number ? " next" : ""));
+      pill.tabIndex = 0;
+      const title = (t.from ? `${t.from} → ` : "") + t.name;
+      pill.setAttribute("aria-label", `Race ${i + 1}: ${title}`);
+      const route = t.from ? `${t.from_abbr || initials(t.from)} > ${t.abbr || initials(t.name)}` : "";
+      if (t.icon) pill.append(img(t.icon));
+      if (route) {
+        pill.classList.add("route");
+        pill.append(el("span", "trk-route", route.replace(/ /g, "")));
+      } else if (!t.icon) {
+        pill.append(el("b", "", t.abbr || initials(t.name)));
+      }
+      const big = el("span", "trk-big");
+      if (t.icon || route) {
+        const pic = el("span", "trk-pic" + (t.icon ? "" : " blank"));
+        if (t.icon) pic.append(img(t.icon));
+        if (route) pic.append(el("span", "trk-route", route));
+        big.append(pic);
+      }
+      const cap = el("span", "trk-cap");
+      cap.append(el("span", "trk-name", t.name));
+      if (t.from) {
+        const from = el("span", "trk-from");
+        if (t.from_icon) from.append(img(t.from_icon));
+        from.append(`from ${t.from}`);
+        cap.append(from);
+      }
+      big.append(cap);
+      pill.append(big);
+      return pill;
+    }));
+  }
+
+  function img(src) {
+    const node = el("img");
+    node.src = src;
+    node.alt = "";
+    node.draggable = false;
+    return node;
+  }
+
+  const initials = (name) => name.replace(/[^\p{L}\p{N} ]/gu, "").split(/\s+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 3);
 
   function drawMessage() {
     const m = state.message, box = $("message");
@@ -454,6 +507,12 @@
     $("auto-accept").checked = s.auto_accept;
     $("player-points").checked = s.player_points;
     $("auto-capture").checked = s.auto_capture;
+    $("auto-tracks").checked = s.auto_tracks;
+    $("copy-tracks").hidden = !s.auto_tracks;
+    $("overlay-tracks").checked = s.overlay_tracks;
+    $("overlay-tracks").disabled = !s.auto_tracks;
+    $("overlay-tracks-row").classList.toggle("off", !s.auto_tracks);
+    $("overlay-tracks-hint").hidden = s.auto_tracks;
     drawSeg("seg-overlay", [["bar", "Bar"], ["list", "List"]], s.overlay_layout, (v) => post("settings", { overlay_layout: v }));
     $("overlay-url").value = state.overlay_url;
     $("overlay-file").value = state.overlay_file;
@@ -595,6 +654,8 @@
   $("races-down").addEventListener("click", () => post("settings", { races: state.race.of - 1 }));
   $("races-up").addEventListener("click", () => post("settings", { races: state.race.of + 1 }));
   $("auto-capture").addEventListener("change", (e) => post("settings", { auto_capture: e.target.checked }));
+  $("auto-tracks").addEventListener("change", (e) => post("settings", { auto_tracks: e.target.checked }));
+  $("overlay-tracks").addEventListener("change", (e) => post("settings", { overlay_tracks: e.target.checked }));
   async function copyField(button, field) {
     $(field).select();
     try { await navigator.clipboard.writeText($(field).value); } catch { document.execCommand("copy"); }
@@ -602,7 +663,7 @@
     setTimeout(() => { $(button).textContent = "Copy"; }, 1600);
   }
   $("btn-overlay-copy").addEventListener("click", () => copyField("btn-overlay-copy", "overlay-url"));
-  $("btn-overlay-file-copy").addEventListener("click", () => copyField("btn-overlay-file-copy", "overlay-file"));
+  $("btn-overlay-folder").addEventListener("click", () => post("open_overlay_folder"));
   $("btn-last").addEventListener("click", () => post("open_folder"));
   $("btn-report").addEventListener("click", () => post("report"));
   $("btn-licences").addEventListener("click", () => post("open_licences"));

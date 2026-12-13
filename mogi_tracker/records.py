@@ -37,16 +37,17 @@ class MogiSaver:
     def __init__(self):
         self._last = None
 
-    def save(self, session, engine):
+    def save(self, session, engine, tracks=None):
         try:
             data = pickle.dumps(session)
         except Exception as e:
             log.warning("could not save the mogi: %s", e)
             return
-        if data == self._last:
+        if (data, repr(tracks)) == self._last:
             return
-        self._last = data
-        record = pickle.dumps({"version": __version__, "engine": engine, "saved": time.time(), "session": data})
+        self._last = (data, repr(tracks))
+        record = pickle.dumps({"version": __version__, "engine": engine, "saved": time.time(), "session": data,
+                               "tracks": tracks or {}})
         path = _mogi_file()
         tmp = path.with_suffix(".tmp")
         try:
@@ -63,7 +64,7 @@ def load_mogi(engine):
             return None
         if time.time() - record["saved"] > CONTINUE_HOURS * 3600:
             return None
-        return pickle.loads(record["session"]), record["saved"]
+        return pickle.loads(record["session"]), record["saved"], record.get("tracks") or {}
     except FileNotFoundError:
         return None
     except Exception as e:
@@ -115,11 +116,14 @@ class Records:
                              "race": race, "what": what, **details})
         self._write_journal()
 
-    def keep_capture(self, frames, record, race):
+    def keep_capture(self, frames, record, race, bottom=None):
         seqs = _seqs(self.folder)
         seq = (seqs[-1] if seqs else 0) + 1
+        second = frames[bottom] if bottom is not None and 0 <= bottom < len(frames) else None
         frames = [f for f in frames if f is not None]
-        picks = [frames[0], frames[-1]] if len(frames) > 1 else frames
+        if second is None and frames:
+            second = frames[-1]
+        picks = [frames[0]] + ([second] if second is not frames[0] else []) if frames else []
         names = []
         for i, img in enumerate(picks[:FRAMES_PER_CAPTURE], 1):
             name = f"{seq:04d}_{i}.jpg"

@@ -2,12 +2,13 @@
 import itertools
 import logging
 import os
+import re
 import shutil
 import threading
 import time
 import webbrowser
 
-from . import __version__, autocapture, capture, hotkey, ocr, paths, records, settings, updates
+from . import __version__, autocapture, capture, hotkey, ocr, paths, records, settings, tracks, updates
 from . import session as places_session, session_classic
 
 log = logging.getLogger(__name__)
@@ -21,6 +22,10 @@ class Controller:
     resume = None
     records = None
     mogi_saver = None
+    track_watcher = None
+    track_error = ""
+    race_tracks = {}
+    track_next = None
     def __init__(self):
         first_run = not settings.exists()
         self.settings = settings.load()
@@ -41,6 +46,8 @@ class Controller:
         self.watcher = None
         self._watch_source = None
         self.watch_error = ""
+        self._track_source = None
+        self.race_tracks, self.track_next = {}, None
         self.update = None          # newer release
         self.updating = False
         self.quit = None
@@ -52,6 +59,7 @@ class Controller:
         threading.Thread(target=self._warm_up, daemon=True).start()
         threading.Thread(target=self._check_update, daemon=True).start()
         self._sync_watcher()
+        self._sync_tracks()
 
     # state
     def state(self) -> dict:
@@ -64,7 +72,8 @@ class Controller:
                 "settings": {k: self.settings[k] for k in
                              ("source", "monitor", "camera", "my_tag", "mark_my_tag", "auto_copy", "auto_capture",
                               "auto_accept", "overlay_layout", "background", "player_points", "auto_lobby",
-                              "auto_format")},
+                              "auto_format", "auto_tracks", "overlay_tracks")},
+                "tracks": self._tracks_view(),
                 "hotkey": {"combo": self.hotkey.combo, "recording": self.hotkey.recording},
                 "watching": {"on": self.watcher is not None, "error": self.watch_error},
                 "camera_size": capture.camera_size(),
@@ -88,7 +97,7 @@ class Controller:
         return saved if info["grand"] and info["left"] > 0 else None
 
     def _resume_info(self):
-        session, saved = self.resume
+        session, saved = self.resume[:2]
         info = session.race_info()
         return {"race": info["number"], "of": info["of"], "minutes": int((time.time() - saved) // 60)}
 
@@ -96,13 +105,16 @@ class Controller:
         with self.lock:
             if not self.mogi_saver or (self.resume and not self.session.race_info()["grand"]):
                 return
-            self.mogi_saver.save(self.session, self.settings["scoring"])
+            self.mogi_saver.save(self.session, self.settings["scoring"],
+                                 {str(r): e for r, e in self.race_tracks.items()})
 
     def _do_resume(self, data):
         if not self.resume:
             return {"ok": False}
         if data.get("apply"):
             self.session = self.resume[0]
+            saved_tracks = self.resume[2] if len(self.resume) > 2 else {}
+            self.race_tracks = {int(r): e for r, e in saved_tracks.items() if str(r).isdigit()}
             self.lobby_pending = False
             self._save_settings()
             info = self.session.race_info()
@@ -115,7 +127,8 @@ class Controller:
         if self.records:
             self.records.note(what, self.session.race_info()["number"], **details)
 
-    _NOTED_SETTINGS = ("lobby", "format", "auto_lobby", "auto_format", "races", "player_points", "my_tag", "auto_accept")
+    _NOTED_SETTINGS = ("lobby", "format", "auto_lobby", "auto_format", "races", "player_points", "my_tag", "auto_accept",
+                       "auto_tracks", "overlay_tracks")
 
     def _note_action(self, action, data, out):
         if action in ("adjust", "custom_tag"):
@@ -133,7 +146,8 @@ class Controller:
         st = self.session.snapshot(self.settings["my_tag"])
         used = {k: self.settings.get(k) for k in ("scoring", "lobby", "format", "races", "auto_lobby", "auto_format",
                                                   "auto_capture", "auto_accept", "player_points", "my_tag", "source",
-                                                  "camera")}
+                                                  "camera", "auto_tracks", "overlay_tracks")}
+        st["tracks"] = {str(r): {k: v for k, v in e.items() if k != "time"} for r, e in self.race_tracks.items()}
         used["camera_size"] = capture.camera_size()
         try:
             path = records.save_report(st, used)
@@ -275,7 +289,8 @@ class Controller:
             seconds = time.perf_counter() - start
             self._keep_capture(frames, {"lobby": lobby, "seconds": round(seconds, 2), "players": result["players"],
                                         "merged": result["merged"], "warnings": result["warnings"],
-                                        "frames_read": result["frames_read"]})
+                                        "frames_read": result["frames_read"]},
+                               ocr.deepest([f["rows"] for f in result["frames"]]))
             players = result["players"]
             if len(players) * MIN_SHARE < lobby:
                 found = f"only {len(players)} players detected" if players else "no results found"
@@ -326,10 +341,10 @@ class Controller:
         else:
             self.say((picked + ("Scores copied." if copied else "")).strip(), "good")
 
-    def _keep_capture(self, frames, record):
+    def _keep_capture(self, frames, record, bottom=None):
         """Helps diagnosing malformed captures, and bug reports"""
         try:
-            self.records.keep_capture(frames, record, self.session.race_info()["number"])
+            self.records.keep_capture(frames, record, self.session.race_info()["number"], bottom)
         except Exception as e:
             log.warning("could not keep the capture: %s", e)
 
@@ -365,7 +380,7 @@ class Controller:
                 return
             self._keep_capture(outcome.get("frames", []), {
                 "lobby": lobby, "auto": True, "missed": bool(outcome.get("missed")),
-                "players": outcome.get("players", []), "warnings": outcome.get("warnings", [])})
+                "players": outcome.get("players", []), "warnings": outcome.get("warnings", [])}, outcome.get("bottom"))
             if outcome.get("failed"):
                 self.say("Auto-capture could not read the scoreboard, see tracker.log", "bad")
             elif outcome.get("missed"):
@@ -381,6 +396,59 @@ class Controller:
             self.busy = False
             self._save_mogi()
             self.changed()
+
+    # tracks
+    def _sync_tracks(self):
+        want = self.settings["auto_tracks"]
+        source = (self.settings["source"], self.settings["monitor"], self.settings["camera"])
+        if self.track_watcher and (not want or source != self._track_source):
+            self.track_watcher.stop()
+            self.track_watcher, self.track_error = None, ""
+        if want and not self.track_watcher:
+            self._track_source = source
+            self.track_watcher = tracks.Watcher(*source, self._track_found, self._track_failed).start()
+
+    def _track_found(self, seen):
+        name = seen["track"] or seen["text"]
+        if seen.get("icon") is not None:
+            tracks.save_icon(name, seen["icon"])
+        entry = {"track": seen["track"], "text": seen["text"], "route": seen["route"], "from": seen["from"],
+                 "time": time.time()}
+        with self.lock:
+            race = self.session.race_info()["number"] + 1
+            while race in self.race_tracks:     # the scores haven't caught up
+                race += 1
+            if race > self.session.races:
+                self.track_next = entry
+            else:
+                self.race_tracks[race] = entry
+            self._note("track", for_race=race, track=name, start=seen["from"], route=seen["route"])
+        log.info("track: race %d is %s%s (%s)", race, f"{seen['from']} -> " if seen["from"] else "", name,
+                 "w/ icon" if seen.get("icon") is not None else "no icon")
+        self._save_mogi()
+        self.changed()
+
+    def _track_failed(self, text):
+        self.track_error = text
+        if text:
+            self.say(f"Track detection: {text}", "bad")
+        self.changed()
+
+    NEXT_MOGI_SECONDS = 300
+
+    def _new_mogi_tracks(self, races_done):
+        nxt = self.track_next
+        fresh = nxt is not None and time.time() - nxt["time"] < self.NEXT_MOGI_SECONDS
+        self.race_tracks, self.track_next = ({1: nxt} if fresh else {}), None
+
+    def _tracks_view(self):
+        def view(e):
+            name = e["track"] or e["text"]
+            return {"name": name, "known": bool(e["track"]), "route": e["route"], "from": e["from"],
+                    "abbr": tracks.ABBR.get(e["track"]), "from_abbr": tracks.ABBR.get(e["from"]),
+                    "icon": tracks.icon_url(name), "from_icon": tracks.icon_url(e["from"]) if e["from"] else None}
+        return {"on": self.settings.get("auto_tracks", False), "error": self.track_error,
+                "races": {str(r): view(e) for r, e in sorted(self.race_tracks.items())}}
 
     def _auto_error(self, text):
         self.watch_error = text
@@ -441,7 +509,9 @@ class Controller:
 
     def _do_copy(self, data):
         if data.get("what") == "indivs":
-            return self._copy_indivs()
+            return self._copy_text(self.session.indivs_text(), "Indivs copied")
+        if data.get("what") == "tracks":
+            return self._copy_text(self._tracks_text(), "Track picks copied")
         text = self._copy_scores()
         if not text:
             self.say("Nothing to copy")
@@ -449,10 +519,9 @@ class Controller:
         self.say(f"Copied: {text}", "good")
         return {"ok": True, "text": text}
 
-    def _copy_indivs(self):
+    def _copy_text(self, text, done):
         import pyperclip
 
-        text = self.session.indivs_text()
         if not text:
             self.say("Nothing to copy")
             return {"ok": False}
@@ -462,8 +531,16 @@ class Controller:
             log.warning("could not copy to the clipboard: %s", e)
             self.say(f"Could not copy: {e}", "bad")
             return {"ok": False}
-        self.say("Indivs copied", "good")
+        self.say(done, "good")
         return {"ok": True, "text": text}
+
+    def _tracks_text(self):
+        def short(name):
+            return tracks.ABBR.get(name) or "".join(w[0] for w in re.sub(r"[^\w ]|_", "", name).split())[:3]
+
+        picks = [e for _, e in sorted(self.race_tracks.items())]
+        return "\n".join(f"{short(e['from'])}>{short(e['track'] or e['text'])}" if e["from"]
+                         else short(e["track"] or e["text"]) for e in picks)
 
     def _do_bank_all(self, _):
         if self.session.bank_all():
@@ -480,6 +557,7 @@ class Controller:
 
     def _do_reset(self, _):
         self.resume = None
+        self._new_mogi_tracks(self.session.race_info()["number"])
         self.session.reset()
         self.say("New mogi, scores cleared")
 
@@ -532,11 +610,12 @@ class Controller:
             self.session.races = self.settings["races"] = races
         before = (self.settings["source"], self.settings["camera"])
         for key in ("source", "monitor", "camera", "my_tag", "mark_my_tag", "auto_copy", "auto_capture", "auto_accept",
-                    "overlay_layout", "background", "player_points"):
+                    "overlay_layout", "background", "player_points", "auto_tracks", "overlay_tracks"):
             if key in data and (key not in settings.OPTIONS or data[key] in settings.OPTIONS[key]):
                 self.settings[key] = data[key]
         self._save_settings()
         self._sync_watcher()
+        self._sync_tracks()
         if (self.settings["source"], self.settings["camera"]) != before:
             capture.release()
             if self.settings["source"] == "camera":
@@ -578,6 +657,12 @@ class Controller:
 
     def _do_open_folder(self, data):
         os.startfile(records.captures_dir())   # noqa S606
+
+    def _do_open_overlay_folder(self, _):
+        if self.overlay_file and os.path.isfile(self.overlay_file):
+            records.reveal(self.overlay_file)
+        else:
+            os.startfile(paths.data_dir())   # noqa S606
 
     def _do_open_licences(self, _):
         root = paths.bundle_root()

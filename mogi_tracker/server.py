@@ -4,6 +4,7 @@ Listens on 127.0.0.1. Pages get the scores pushed over a server-sent-event strea
 import json
 import logging
 import mimetypes
+import re
 import secrets
 import threading
 import urllib.request
@@ -11,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import APP_NAME, paths
+from . import APP_NAME, paths, tracks
 
 log = logging.getLogger(__name__)
 
@@ -98,6 +99,14 @@ def _make_handler(controller, token):
                 if role not in BUNDLED_FONTS:
                     return self._send(404, b"not found")
                 return self._file(web / "fonts" / BUNDLED_FONTS[role], cache="max-age=86400")
+            if path == "/card-mask.svg":
+                return self._send(200, tracks.mask_svg().encode("utf-8"), "image/svg+xml", cache="max-age=86400")
+            if path.startswith("/track-icon/"):
+                name = path[len("/track-icon/"):]
+                target = tracks.icons_dir() / name
+                if re.fullmatch(r"[a-z0-9-]+\.jpg", name) and target.is_file():
+                    return self._file(target, cache="max-age=86400")
+                return self._send(404, b"not found")
             if path.startswith("/static/"):
                 target = (web / path[len("/static/"):]).resolve()
                 if web in target.parents and target.is_file():

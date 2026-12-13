@@ -14,13 +14,14 @@
   }
 
   const floor3 = (x) => Math.floor(x * 1000) / 1000;   // do NOTTT round up
-  const SPACINGS = ["roomy", "snug"];                    // roomiest first, without either: the tightest
+  const SPACINGS = ["roomy", "snug"];
 
   function fit() {
     resetTags();
     root.style.transform = "none";
     root.style.left = "0px";
     root.style.width = "";
+    delete root.dataset.tracks;
     const bar = root.querySelector(".bar");
     if (bar) bar.style.width = "";
     if (fixedScale > 0) {
@@ -68,11 +69,28 @@
 
   function fitList(list) {
     if (!list) return;
+    const modes = root.querySelector(".rail") ? ["rail", "strip"] : [null];
+    let pick = null;
+    for (const mode of modes) {
+      const m = measureList(list, mode);
+      if (!pick || m.s > pick.s) pick = { ...m, mode };
+    }
+    if (pick.mode) root.dataset.tracks = pick.mode;
+    root.style.width = `${innerWidth / pick.s}px`;
+    list.style.width = `${innerWidth / pick.s - pick.frame}px`;
+    root.style.transform = `scale(${pick.s})`;
+  }
+
+  function measureList(list, mode) {
+    if (mode) root.dataset.tracks = mode;
     root.style.width = "max-content";
     list.style.width = "";
     const cells = list.querySelectorAll(".cell");
     const step = cells.length ? cells[0].offsetHeight + parseFloat(getComputedStyle(list).rowGap) : 0;
-    const fullHeight = root.getBoundingClientRect().height + (LIST_PAGE - cells.length) * step;
+    const rail = mode === "rail" ? root.querySelector(".rail").getBoundingClientRect().height : 0;
+    const listHeight = list.getBoundingClientRect().height;
+    const pad = root.getBoundingClientRect().height - Math.max(listHeight, rail);
+    const fullHeight = Math.max(listHeight + (LIST_PAGE - cells.length) * step, rail) + pad;
     const tags = [...list.querySelectorAll(".tag")];
     list.classList.add("narrowest");
     tags.forEach((t) => { t.style.fontSize = `${smallestOf(t)}px`; });
@@ -80,13 +98,90 @@
     tags.forEach((t) => { t.style.fontSize = ""; });
     list.classList.remove("narrowest");
     const frame = root.getBoundingClientRect().width - list.getBoundingClientRect().width;   // pad
-    const s = floor3(Math.min(innerHeight / fullHeight, innerWidth / narrowest));
-    root.style.width = `${innerWidth / s}px`;
-    list.style.width = `${innerWidth / s - frame}px`;
-    root.style.transform = `scale(${s})`;
+    return { s: floor3(Math.min(innerHeight / fullHeight, innerWidth / narrowest)), frame };
   }
 
-  // names that don't fit shrink: on the bar only a little, and if that isn't enough they slide back and forth
+  // track picks
+  const TILE = 204 / 124, TILE_GAP = 4;
+  const BAR_TRACKS = { width: 370, height: 86, most: 38 };
+  const RAIL = { row: 52, gap: 6, most: 44 };
+  const STRIP = { count: 4, height: 30 };
+  const pics = new Map();
+  const initials = (name) => name.replace(/[^\p{L}\p{N} ]/gu, "").split(/\s+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 3);
+
+  function pic(src) {
+    if (!pics.has(src)) {
+      const img = new Image();
+      img.src = src;
+      pics.set(src, img);
+    }
+    const node = pics.get(src).cloneNode();
+    node.alt = "";
+    return node;
+  }
+
+  function tile({ i, t, now }, h) {
+    const node = el("span", "tk");
+    node.style.setProperty("--h", `${h}px`);
+    if (!t) {
+      node.classList.add("todo");
+      node.append(el("b", "", String(i + 1)));
+      return node;
+    }
+    if (now) node.classList.add("now");
+    if (t.icon) {
+      node.classList.add("pic");
+      node.append(pic(t.icon));
+    }
+    const name = t.abbr || initials(t.name);
+    const text = t.from ? `${t.from_abbr || initials(t.from)}>${name}` : t.icon ? "" : name;
+    if (t.from) node.classList.add("route");
+    else if (!t.icon) node.classList.add("noicon");
+    if (text) node.append(el("b", "", text));
+    return node;
+  }
+
+  function addTracks(box, end, layout, state) {
+    const r = state.race, known = state.tracks.races;
+    const races = Array.from({ length: r.of }, (_, i) => ({ i, t: known[String(i + 1)] || null, now: i === r.number }));
+    const n = races.length;
+    if (layout !== "list") {
+      let best = null;
+      for (let rows = 1; rows <= 3; rows++) {
+        const cols = Math.ceil(n / rows);
+        const h = Math.floor(Math.min(BAR_TRACKS.most, (BAR_TRACKS.height - (rows - 1) * TILE_GAP) / rows,
+          (BAR_TRACKS.width - (cols - 1) * TILE_GAP) / cols / TILE));
+        if (!best || h > best.h) best = { cols, h };
+      }
+      const seg = el("div", "tracks");
+      seg.style.gridTemplateColumns = `repeat(${best.cols}, auto)`;
+      seg.append(...races.map((x) => tile(x, best.h)));
+      box.insertBefore(seg, end);
+      return box;
+    }
+    const fits = n <= LIST_PAGE;    // one per row
+    const h = fits ? RAIL.most : Math.floor((LIST_PAGE * RAIL.row - RAIL.gap - (n - 1) * TILE_GAP) / n);
+    const rail = el("div", "rail");
+    rail.style.gap = `${fits ? RAIL.row - h : TILE_GAP}px`;
+    rail.append(...races.map((x) => tile(x, h)));
+    const strip = el("span", "strip");
+    strip.append(...races.filter((x) => x.t && x.i <= r.number).slice(-STRIP.count).map((x) => tile(x, STRIP.height)));
+    end.prepend(strip);
+    const wrap = el("div", "with-rail");
+    wrap.append(box, rail);
+    return wrap;
+  }
+
+  function fitTiles() {
+    for (const b of root.querySelectorAll(".tk:not(.todo) b")) {
+      b.style.fontSize = "";
+      const room = b.parentElement.clientWidth - 6;
+      if (b.offsetParent && b.offsetWidth > room) b.style.fontSize = `${(parseFloat(getComputedStyle(b).fontSize) * room) / b.offsetWidth}px`;
+    }
+    for (const t of root.querySelectorAll(".strip .tk")) t.style.visibility = t.offsetLeft < 0 ? "hidden" : "";   // the oldest that don't fit beside @N are hidden
+  }
+
+  // names that don't fit shrink
   const SHRINK_TO = 0.75;
   const SLIDE_SPEED = 30, SLIDE_HOLD = 1500;
   const OUTLINE = 2.6;   // --olw in overlay.css
@@ -216,11 +311,13 @@
     left.append(el("span", "at", "@"), String(r.left));
     end.append(left);
     box.append(end);
+    const tracks = state.settings.overlay_tracks && state.tracks && state.tracks.on;
     root.style.transform = "none";
-    root.replaceChildren(box);
+    root.replaceChildren(tracks ? addTracks(box, end, layout, state) : box);
     fit();
     fitTags();
-    if (flipped) {        // next page: the players swipe in from the right, one after another
+    fitTiles();
+    if (flipped) {        // next page
       box.querySelectorAll(".cell, .diff").forEach((node, i) => node.animate(
         [{ opacity: 0, transform: "translateX(36px)" }, { opacity: 1, transform: "none" }], { ...FLIP, delay: i * 22 }));
     } else {
@@ -247,7 +344,7 @@
       else connect();
     }).catch(() => setTimeout(reconnect, 3000));
   }
-  addEventListener("resize", () => { fit(); fitTags(); });
+  addEventListener("resize", () => { fit(); fitTags(); fitTiles(); });
   Promise.all(["italic 20px MKRace", "20px MKFallback", "20px MKScore"].map((f) => document.fonts.load(f, "A1★")))
     .catch(() => {}).then(() => ping().then((now) => { run = now; }).catch(() => {})).then(connect);
 })();

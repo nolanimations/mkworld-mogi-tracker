@@ -17,8 +17,10 @@ DEFAULTS = {
     "mark_my_tag": True,
     "auto_copy": False,
     "auto_capture": False,
+    "auto_tracks": False,
     "auto_accept": False,        # apply point corrections without asking if the points add up
     "overlay_layout": "bar",
+    "overlay_tracks": False,     # needs auto_tracks
     "background": "dark",
     "player_points": True,
     "port": 12424,
