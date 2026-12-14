@@ -110,6 +110,23 @@ def test_a_label_with_thin_grey_text_is_found():
     assert box and abs(box[0] - 1400) <= 2 and tracks.pointer(img, box)[0] == 1
 
 
+def test_a_label_on_a_map_darkened_to_near_black_is_found():
+    img = label_frame(1400, 357, 220, 1)
+    rng = np.random.default_rng(0)
+    ground = rng.integers(8, 26, (685, 760, 1), dtype=np.uint8)      # darkened footage
+    near = np.linspace(0.35, 0.03, 8)[:, None, None]                  # black speckles
+    ground[rng.random(ground.shape) < np.vstack([near, np.full((677, 1, 1), 0.03)])] = 2
+    img[395:, 1160:] = np.repeat(ground, 3, axis=2)
+    img[430:, 1200:] = 2
+    for x in (1420, 1460, 1580):
+        cv2.line(img, (x, 395), (x + 15, 430), (2, 2, 2), 1)
+    cv2.fillPoly(img, [np.array([(1501, 395), (1519, 395), (1510, 407)])], (0, 0, 0))
+    box = tracks.find_label(img)
+    assert box and abs(box[0] - 1400) <= 2 and box[3] <= tracks.LABEL_H[1]
+    side, tip_x = tracks.pointer(img, box)
+    assert side == 1 and abs(tip_x - 1510) <= 2
+
+
 def test_a_label_on_a_plain_frame_is_not_found():
     assert tracks.find_label(np.full((1080, 1920, 3), 90, np.uint8)) is None
 
@@ -346,13 +363,31 @@ def test_tracks_come_back_with_a_continued_mogi(monkeypatch):
     assert saved["4"]["from"] == "Acorn Heights"
 
 
+def card(inside, around=(120, 90, 60), size=(222, 140), at=(9, 7)):
+    img = np.full((size[1], size[0], 3), around, np.uint8)
+    at = np.array(at)
+    cv2.fillPoly(img, [np.round(np.array(tracks.card_outline()) + at).astype(np.int32)], (245, 245, 245))
+    cv2.fillPoly(img, [np.round(np.array(tracks.card_outline(6)) + at).astype(np.int32)], inside)
+    return img
+
+
 def test_the_icon_is_kept_once(tmp_path):
-    art = np.full((110, 190, 3), 80, np.uint8)
-    assert tracks.save_icon("Boo Cinema", art)
+    assert tracks.save_icon("Boo Cinema", tracks.to_border(card((100, 60, 200))))
     first = tracks.icon_path("Boo Cinema").read_bytes()
-    tracks.save_icon("Boo Cinema", np.full((110, 190, 3), 200, np.uint8))
+    tracks.save_icon("Boo Cinema", tracks.to_border(card((30, 160, 30))))
     assert tracks.icon_path("Boo Cinema").read_bytes() == first
     assert tracks.icon_url("Boo Cinema").startswith("/track-icon/boo-cinema.jpg?")
+
+
+def test_an_icon_without_a_card_in_it_is_not_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(tracks.paths, "data_dir", lambda: tmp_path)
+    sea = np.full((124, 204, 3), (150, 110, 40), np.uint8)
+    assert not tracks.save_icon("Mario Circuit", sea) and tracks.icon_url("Mario Circuit") is None
+    cv2.imwrite(str(tracks.icon_path("Mario Circuit")), sea)
+    cv2.imwrite(str(tracks.icon_path("Boo Cinema")), tracks.to_border(card((100, 60, 200))))
+    tracks.tidy_icons()
+    assert not tracks.icon_path("Mario Circuit").exists() and tracks.icon_path("Boo Cinema").exists()
+    assert tracks.save_icon("Mario Circuit", tracks.to_border(card((30, 160, 30))))
 
 
 def test_tracks_in_the_overlay_are_their_own_setting(monkeypatch):

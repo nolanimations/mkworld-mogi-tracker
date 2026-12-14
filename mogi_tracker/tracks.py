@@ -204,6 +204,8 @@ def slug(name):
 
 # label
 BLACK = (18, 30, 45)
+# LAST TRY
+STRICT_BLACK = 6
 LABEL_W = (60, 700)                    # a short Chinese name is apparently still narrower than any English one
 SOLID = 0.6
 BRIGHT = (0.05, 0.5)
@@ -220,8 +222,12 @@ def find_label(img):
     x0 = img.shape[1] * 40 // 100
     area = img[60:, x0:]
     darkest = area.max(axis=2)
-    for black in BLACK:
-        dark = cv2.morphologyEx((darkest < black).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((9, 15), np.uint8))
+    for black in BLACK + (STRICT_BLACK,):
+        dark = (darkest < black).astype(np.uint8)
+        if black != STRICT_BLACK:
+            dark = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((9, 15), np.uint8))
+        else:
+            dark = cv2.morphologyEx(dark, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
         n, lab, st, _ = cv2.connectedComponentsWithStats(dark)
         best = None
         for k in range(1, n):
@@ -372,6 +378,7 @@ CARD_ART = (204, 124)
 _HALF = ((0.0, 49.5), (0.7, 36.5), (1.4, 27.5), (2.4, 19.5), (3.2, 16.5), (4.4, 13.5), (5.6, 11.5), (7.1, 9.5))
 CARD_CORNER = _HALF + tuple((y, x) for x, y in reversed(_HALF))
 BORDER_BAND = 3
+CARD_EDGE = 8
 _ring = None
 
 
@@ -586,10 +593,21 @@ def icon_path(name):
     return icons_dir() / f"{slug(name)}.jpg"
 
 
+def card_edge(art):
+    w, h = CARD_ART
+    ring, pad = _border_ring()
+    more = pad + max(0, w - art.shape[1], h - art.shape[0])
+    grey = cv2.copyMakeBorder(art.min(axis=2).astype(np.float32), more, more, more, more, cv2.BORDER_REPLICATE)
+    return float(cv2.matchTemplate(grey, ring, cv2.TM_CCORR).max())
+
+
 def save_icon(name, art):
     path = icon_path(name)
     if path.exists() or art is None or not art.size:
         return path.exists()
+    if card_edge(art) < CARD_EDGE:
+        log.info("track icon for %s not saved: no card", name)
+        return False
     ok, jpg = cv2.imencode(".jpg", art, [cv2.IMWRITE_JPEG_QUALITY, 88])
     if not ok:
         return False
@@ -604,14 +622,20 @@ def save_icon(name, art):
 def tidy_icons():
     for path in icons_dir().glob("*.jpg"):
         img = cv2.imread(str(path))
-        if img is None or img.shape[1::-1] == CARD_ART:
+        if img is None:
             continue
-        ok, jpg = cv2.imencode(".jpg", to_border(img), [cv2.IMWRITE_JPEG_QUALITY, 88])
         try:
+            if card_edge(img) < CARD_EDGE:
+                path.unlink()
+                log.info("removed track icon %s: no card in it", path.name)
+                continue
+            if img.shape[1::-1] == CARD_ART:
+                continue
+            ok, jpg = cv2.imencode(".jpg", to_border(img), [cv2.IMWRITE_JPEG_QUALITY, 88])
             if ok:
                 path.write_bytes(jpg.tobytes())
         except OSError as e:
-            log.warning("could not recut %s: %s", path.name, e)
+            log.warning("could not tidy %s: %s", path.name, e)
 
 
 def icon_url(name):
