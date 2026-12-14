@@ -262,7 +262,8 @@ def test_a_name_missing_a_letter_is_never_taken_for_another_track():
 
 @pytest.mark.parametrize("read, name", [("Kocмoпopт ДK", "DK Spaceport"), ("Pusteblumen-Grote", "Dandelion Depths"),
                                         ("Wydmowa Wyzyna #2", "Desert Hills 2"), ("Galeon de Wario", "Wario Shipyard"),
-                                        ("SNES Marios Piste 2", "SNES Mario Circuit 2")])
+                                        ("SNES Marios Piste 2", "SNES Mario Circuit 2"),
+                                        ("SFC 巧克カ岛 2", "SNES Choco Island 2"), ("奇諾比奧エ廠", "Toad's Factory")])
 def test_misread_names_in_other_languages_still_match(read, name):
     got, similarity = tracks.match(read)
     assert got == name and similarity >= tracks.MATCH
