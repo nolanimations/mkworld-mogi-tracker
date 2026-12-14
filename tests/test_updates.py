@@ -32,10 +32,25 @@ def _release(monkeypatch, tag, assets=None):
 
 
 def test_versions():
-    assert updates.parse_version("v1.2.3") == (1, 2, 3)
-    assert updates.parse_version("1.10") == (1, 10, 0)
+    assert updates.parse_version("v1.2.3")[:3] == (1, 2, 3)
+    assert updates.parse_version("1.10")[:3] == (1, 10, 0)
     assert updates.parse_version("v1.10.0") > updates.parse_version("v1.9.9")
     assert updates.parse_version("beta") is None
+
+
+def test_a_release_candidate_comes_before_its_release():
+    order = ["1.0.10", "v1.2.0-rc1", "v1.2.0-rc2", "v1.2.0", "v1.2.1-rc1"]
+    assert sorted(order, key=updates.parse_version) == order
+    assert updates.show_version(updates.parse_version("v1.2.0-rc1")) == "1.2.0-rc1"
+    assert updates.show_version(updates.parse_version("v1.2.0")) == "1.2.0"
+
+
+def test_a_release_candidate_build_is_offered_the_release(monkeypatch):
+    monkeypatch.setattr(updates, "__version__", "1.2.0-rc1")
+    _release(monkeypatch, "v1.2.0")
+    assert updates.latest()["version"] == "1.2.0"
+    _release(monkeypatch, "v1.0.10")
+    assert updates.latest() is None
 
 
 def test_only_a_newer_release_counts(monkeypatch):

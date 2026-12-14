@@ -444,9 +444,11 @@
     const cap = $("capture-key");
     cap.hidden = busy || !state.hotkey.combo;
     cap.textContent = prettyKey(state.hotkey.combo);
+    if (!busy && state.hotkey.combo) btn.title = `Capture (${prettyKey(state.hotkey.combo)})`;
     const undo = $("btn-undo");
     undo.disabled = !state.undo || busy;
-    undo.textContent = state.undo ? `Undo ${state.undo}` : "Undo";
+    $("undo-what").textContent = state.undo || "";
+    undo.title = state.undo ? `Undo ${state.undo}` : "";
     for (const id of ["btn-bank", "btn-reset"]) $(id).disabled = busy;
     const chip = $("auto-chip"), w = state.watching;
     chip.hidden = !w.on;

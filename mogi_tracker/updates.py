@@ -25,8 +25,16 @@ def from_repo(url) -> bool:
 
 
 def parse_version(text):
-    m = re.match(r"v?(\d+)\.(\d+)(?:\.(\d+))?", (text or "").strip())
-    return tuple(int(x or 0) for x in m.groups()) if m else None
+    """(major, minor, patch, final, rc)"""
+    m = re.match(r"v?(\d+)\.(\d+)(?:\.(\d+))?(?:-?rc\.?(\d+))?", (text or "").strip(), re.IGNORECASE)
+    if not m:
+        return None
+    major, minor, patch, rc = m.groups()
+    return int(major), int(minor), int(patch or 0), 0 if rc else 1, int(rc or 0)
+
+
+def show_version(v):
+    return f"{v[0]}.{v[1]}.{v[2]}" + ("" if v[3] else f"-rc{v[4]}")
 
 
 def latest():
@@ -45,7 +53,7 @@ def latest():
         return None
     asset = next((a for a in release.get("assets", []) if a.get("name") == ASSET), None) or {}
     page, download = release.get("html_url"), asset.get("browser_download_url")
-    return {"version": ".".join(map(str, new)), "page": page if from_repo(page) else RELEASES,
+    return {"version": show_version(new), "page": page if from_repo(page) else RELEASES,
             "download": download if from_repo(download) else None, "size": asset.get("size")}
 
 
