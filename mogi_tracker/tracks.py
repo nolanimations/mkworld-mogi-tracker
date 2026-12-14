@@ -147,7 +147,9 @@ MATCH = 0.8                            # name similarity
 TRUST = 3.0
 
 
-_TWINS = str.maketrans("АВЕКМНОРСТХаеорсух", "ABEKMHOPCTXaeopcyx")
+# Unicode confusables.txt
+_TWINS = str.maketrans("АВЕКМНОРСТХаеорсух" "๐一丫丶丿二亻八力匕卜厶口囗夕工彐礻",
+                       "ABEKMHOPCTXaeopcyx" "o—Y\\/ニイハカヒトムロロタエヨネ")
 
 
 def _norm(s):
