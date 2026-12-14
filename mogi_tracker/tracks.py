@@ -11,11 +11,12 @@ import math
 import re
 import threading
 import time
+import unicodedata
 
 import cv2
 import numpy as np
 
-from . import capture, ocr, paths
+from . import capture, ocr, paths, track_names
 
 log = logging.getLogger(__name__)
 
@@ -131,8 +132,6 @@ SEEN_TIPS = {
     ("Dino Dino Jungle", "Peach Beach"): (1675, 346, 1),
 }
 TIP_MATCH = 10
-# region differences be damned
-ALSO = {"Wario's Galleon": "Wario Shipyard"}
 NAMES = list(POS) + list(SUB)
 
 # Loading screen geometry
@@ -148,28 +147,54 @@ MATCH = 0.8                            # name similarity
 TRUST = 3.0
 
 
+_TWINS = str.maketrans("АВЕКМНОРСТХаеорсух", "ABEKMHOPCTXaeopcyx")
+
+
 def _norm(s):
-    return "".join(ch for ch in s.lower() if ch.isalnum())
+    s = unicodedata.normalize("NFKC", s).translate(_TWINS).lower()
+    return "".join(ch for ch in s if unicodedata.category(ch)[0] in "LNM")
+
+
+_SPELLINGS = list({_norm(n): name for name in NAMES for n in (name,) + track_names.LOCAL.get(name, ())}.items())
+# one matcher per spelling
+_MATCHERS = [(difflib.SequenceMatcher(None, "", n), n, name) for n, name in _SPELLINGS]
+_match_lock = threading.Lock()
 
 
 def match(text):
     t = _norm(text)
     if not t:
         return None, 0.0
-    scored = sorted(((difflib.SequenceMatcher(None, t, _norm(n)).ratio(), n) for n in NAMES + list(ALSO)), reverse=True)
-    best, name = scored[0]
+    with _match_lock:
+        for m, _, _ in _MATCHERS:
+            m.set_seq1(t)
+        # most likely first by an upper bound of the similarity
+        seqs = sorted(((m.real_quick_ratio(), i) for i, (m, _, _) in enumerate(_MATCHERS)), key=lambda x: (-x[0], x[1]))
+        best_of, top = {}, 0.0
+        for bound, i in seqs:
+            if bound < top - 0.03:
+                break
+            m, n, name = _MATCHERS[i]
+            if m.quick_ratio() < top - 0.03:
+                continue
+            s = m.ratio()
+            top = max(top, s)
+            if s > best_of.get(name, (-1.0,))[0]:
+                best_of[name] = (s, n)
+    scored = sorted(((s, name, n) for name, (s, n) in best_of.items() if s >= top - 0.03), reverse=True)
+    best, name, _ = scored[0]
     if best < 1:
-        tied = [n for s, n in scored if best - s < 0.03]
+        tied = [(name, n) for s, name, n in scored if best - s < 0.03]
         if len(tied) > 1:
             # numbered versions of a track
-            bases = {_norm(n).rstrip("0123456789") for n in tied}
+            bases = {n.rstrip("0123456789") for _, n in tied}
             digit = t[-1] if t[-1].isdigit() else ""
-            pick = [n for n in tied if _norm(n)[-1:] == digit] if digit else \
-                [n for n in tied if not _norm(n)[-1:].isdigit()]
+            pick = [name for name, n in tied if n[-1:] == digit] if digit else \
+                [name for name, n in tied if not n[-1:].isdigit()]
             if len(bases) > 1 or len(pick) != 1:
                 return None, best
             name = pick[0]
-    return ALSO.get(name, name), best
+    return name, best
 
 
 def slug(name):
@@ -177,6 +202,15 @@ def slug(name):
 
 # label
 BLACK = (18, 30, 45)
+LABEL_W = (60, 700)                    # a short Chinese name is apparently still narrower than any English one
+SOLID = 0.6
+BRIGHT = (0.05, 0.5)
+
+
+def _solid(m):
+    pad = cv2.copyMakeBorder((~m).astype(np.uint8), 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=1)
+    cv2.floodFill(pad, None, (0, 0), 0)
+    return m | (pad[1:-1, 1:-1] > 0)
 
 
 def find_label(img):
@@ -186,14 +220,17 @@ def find_label(img):
     darkest = area.max(axis=2)
     for black in BLACK:
         dark = cv2.morphologyEx((darkest < black).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((9, 15), np.uint8))
-        n, _, st, _ = cv2.connectedComponentsWithStats(dark)
+        n, lab, st, _ = cv2.connectedComponentsWithStats(dark)
         best = None
         for k in range(1, n):
-            x, y, w, h, filled = st[k]
-            if not (LABEL_H[0] <= h <= LABEL_H[1] and 100 <= w <= 700 and filled > 0.6 * w * h):
+            x, y, w, h, _ = st[k]
+            if not (LABEL_H[0] <= h <= LABEL_H[1] and LABEL_W[0] <= w <= LABEL_W[1]):
                 continue
-            white = (area[y:y + h, x:x + w].min(axis=2) > 200).mean()
-            if 0.08 < white < 0.5 and (best is None or w * h > best[2] * best[3]):
+            solid = _solid(lab[y:y + h, x:x + w] == k)
+            if solid.mean() < SOLID:
+                continue
+            text = ((area[y:y + h, x:x + w].min(axis=2) > 150) & solid).sum() / solid.sum()
+            if BRIGHT[0] < text < BRIGHT[1] and (best is None or w * h > best[2] * best[3]):
                 best = (x + x0, y + 60, w, h, black)
         if best:
             return best
@@ -261,9 +298,11 @@ def read_loading(img):
     if not side:
         return None
     text, conf = read_label(img, box)
-    if conf < 0.5 or len(_norm(text)) < 3:
+    if conf < 0.5:
         return None
     name, sim = match(text)
+    if len(_norm(text)) < 3 and sim < MATCH:
+        return None
     if name is None and sim >= MATCH:
         return None
     track = name if sim >= MATCH else None

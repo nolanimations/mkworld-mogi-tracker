@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
-from mogi_tracker import controller, records, settings, tracks
+from mogi_tracker import controller, records, settings, track_names, tracks
 from mogi_tracker.session import Session
 
 
@@ -86,6 +86,28 @@ def test_the_label_and_which_way_it_points_are_found():
     assert side == 1 and abs(tip_x - 1510) <= 2
     up = label_frame(1560, 687, 180, -1)
     assert tracks.pointer(up, tracks.find_label(up))[0] == -1
+
+
+def test_a_short_label_full_of_dense_text_is_found():
+    img = label_frame(1500, 357, 84, 1)                 # three Chinese characters: narrower than any English name
+    img[357:395, 1500:1585] = 0
+    for k in range(3):                                 # bold, boxy glyphs leave big holes in the dark label
+        gx = 1510 + 22 * k
+        cv2.rectangle(img, (gx, 366), (gx + 17, 386), (255, 255, 255), 3)
+        cv2.line(img, (gx, 376), (gx + 17, 376), (255, 255, 255), 3)
+        cv2.line(img, (gx + 8, 362), (gx + 8, 390), (255, 255, 255), 3)
+    box = tracks.find_label(img)
+    assert box and abs(box[0] - 1500) <= 2 and tracks.pointer(img, box)[0] == 1
+
+
+def test_a_label_with_thin_grey_text_is_found():
+    img = label_frame(1400, 357, 220, 1)
+    img[357:395, 1400:1621] = 0
+    for k in range(9):                                 # thin, slightly dim strokes (Thai at this size)
+        gx = 1414 + 21 * k
+        cv2.ellipse(img, (gx + 6, 378), (6, 8), 0, 0, 300, (175, 175, 175), 2)
+    box = tracks.find_label(img)
+    assert box and abs(box[0] - 1400) <= 2 and tracks.pointer(img, box)[0] == 1
 
 
 def test_a_label_on_a_plain_frame_is_not_found():
@@ -217,6 +239,40 @@ def test_a_name_missing_its_number_matches_no_track():
     assert tracks.match("SaIty Salty Speedway")[0] == "Salty Salty Speedway"
     assert tracks.match("SaIty Salty Speedway2")[0] == "Salty Salty Speedway 2"
     assert tracks.match("sNEs Ghost VaIley3")[0] == "SNES Ghost Valley 3"
+
+
+# other languages
+def test_every_name_in_every_language_matches_its_track():
+    for name in tracks.NAMES:
+        for local in (name,) + track_names.LOCAL[name]:
+            assert tracks.match(local) == (name, 1.0), local
+
+
+def test_a_name_missing_a_letter_is_never_taken_for_another_track():
+    exact = {tracks._norm(n): name for name in tracks.NAMES for n in (name,) + track_names.LOCAL[name]}
+    for name in tracks.NAMES:
+        for local in (name,) + track_names.LOCAL[name]:
+            for i in range(len(local)):
+                read = local[:i] + local[i + 1:]
+                if exact.get(tracks._norm(read), name) != name:     # "... 2" without its 2 is the main track's own name
+                    continue
+                got, similarity = tracks.match(read)
+                assert got in (name, None) or similarity < tracks.MATCH, (read, got)
+
+
+@pytest.mark.parametrize("read, name", [("Kocмoпopт ДK", "DK Spaceport"), ("Pusteblumen-Grote", "Dandelion Depths"),
+                                        ("Wydmowa Wyzyna #2", "Desert Hills 2"), ("Galeon de Wario", "Wario Shipyard"),
+                                        ("SNES Marios Piste 2", "SNES Mario Circuit 2")])
+def test_misread_names_in_other_languages_still_match(read, name):
+    got, similarity = tracks.match(read)
+    assert got == name and similarity >= tracks.MATCH
+
+
+def test_a_two_letter_name_is_still_a_track(reads_as):
+    reads_as("？神殿")
+    assert tracks.read_loading(label_frame(1419, 357, 180, 1))["track"] == "Great ? Block Ruins"
+    reads_as("ab")
+    assert tracks.read_loading(label_frame(1419, 357, 180, 1)) is None
 
 
 # app
