@@ -202,6 +202,23 @@ def test_the_icon_is_the_picked_card_from_before_it_was_highlighted(monkeypatch)
     assert icon[1, 1].min() < 200
 
 
+def test_the_icon_is_made_from_the_frames_the_card_is_clearest_in(monkeypatch):
+    monkeypatch.setattr(tracks, "read_loading", lambda img: None)
+    r = tracks.Reader(lambda seen: None)
+    white = np.full((1080, 1920, 3), 255, np.uint8)
+    t = 0.0
+    for k in range(11):
+        frame = vote_frame(100)
+        r.step(t, frame if k < 6 else cv2.addWeighted(frame, 0.5, white, 0.5, 0))
+        t += 1 / 3
+    for _ in range(7):
+        r.step(t, vote_frame(100, framed_at=1438))
+        t += 1 / 3
+    icon = r._icon[1]
+    h, w = icon.shape[:2]
+    assert abs(int(np.median(icon[35:h - 35, 35:w - 35, 0])) - 100) <= 3
+
+
 def test_one_loading_screen_gives_one_track_with_the_icon(monkeypatch):
     seen = {"track": "Boo Cinema", "text": "Boo Cinema", "route": True, "from": "Acorn Heights"}
     frames = [None, seen, seen, seen, seen, None]
@@ -371,11 +388,14 @@ def card(inside, around=(120, 90, 60), size=(222, 140), at=(9, 7)):
     return img
 
 
-def test_the_icon_is_kept_once(tmp_path):
+def test_the_newest_icon_replaces_the_old_one(tmp_path):
     assert tracks.save_icon("Boo Cinema", tracks.to_border(card((100, 60, 200))))
     first = tracks.icon_path("Boo Cinema").read_bytes()
-    tracks.save_icon("Boo Cinema", tracks.to_border(card((30, 160, 30))))
-    assert tracks.icon_path("Boo Cinema").read_bytes() == first
+    assert tracks.save_icon("Boo Cinema", tracks.to_border(card((30, 160, 30))))
+    newest = tracks.icon_path("Boo Cinema").read_bytes()
+    assert newest != first
+    assert not tracks.save_icon("Boo Cinema", np.full((124, 204, 3), (150, 110, 40), np.uint8))
+    assert tracks.icon_path("Boo Cinema").read_bytes() == newest
     assert tracks.icon_url("Boo Cinema").startswith("/track-icon/boo-cinema.jpg?")
 
 

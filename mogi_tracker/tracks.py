@@ -478,9 +478,10 @@ class Reader:
         for _, jpg in reversed(self._frames):
             old = cv2.imdecode(jpg, cv2.IMREAD_COLOR)
             if old is not None and old.shape == img.shape and not framed(old, card):
-                arts.append(card_art(old, card))
-                if len(arts) == CLEAN_FRAMES:
-                    break
+                art = card_art(old, card)
+                if card_edge(art) >= CARD_EDGE:
+                    arts.append(art)
+        arts = sorted(arts, key=_haze)[:CLEAN_FRAMES]
         self._icon = (t, to_border(np.median(np.stack(arts), axis=0).astype(np.uint8))) if arts else None
         log.info("track vote: picked card at %s, icon from %d of %d frames", card[:2], len(arts), len(self._frames))
 
@@ -593,6 +594,10 @@ def icon_path(name):
     return icons_dir() / f"{slug(name)}.jpg"
 
 
+def _haze(art):
+    return float(np.percentile(art[20:-20, 25:-25].min(axis=2), 10))
+
+
 def card_edge(art):
     w, h = CARD_ART
     ring, pad = _border_ring()
@@ -602,9 +607,10 @@ def card_edge(art):
 
 
 def save_icon(name, art):
+    """Keep the newest capture of a track pick in case of bad captures"""
     path = icon_path(name)
-    if path.exists() or art is None or not art.size:
-        return path.exists()
+    if art is None or not art.size:
+        return False
     if card_edge(art) < CARD_EDGE:
         log.info("track icon for %s not saved: no card", name)
         return False
@@ -627,7 +633,7 @@ def tidy_icons():
         try:
             if card_edge(img) < CARD_EDGE:
                 path.unlink()
-                log.info("removed track icon %s: no card in it", path.name)
+                log.info("removed track icon %s: no card", path.name)
                 continue
             if img.shape[1::-1] == CARD_ART:
                 continue
