@@ -402,11 +402,34 @@ def test_tracks_in_the_overlay_are_their_own_setting(monkeypatch):
     assert settings._clean({"overlay_tracks": True})["overlay_tracks"]
 
 
+def test_a_misread_track_is_removed_and_the_rest_stays(monkeypatch):
+    c = make_controller(monkeypatch, races_done=4)
+    c._track_found(found("Boo Cinema"))
+    c.done = 5
+    c._track_found(found("DK Pass"))
+    assert c._do_remove_track({"race": 5})["ok"]
+    assert 5 not in c.race_tracks and c.race_tracks[6]["track"] == "DK Pass"
+    c._note_action("remove_track", {"race": 5}, {"ok": True})
+
+
+def test_removing_an_extra_track_moves_the_one_it_pushed_back(monkeypatch):
+    c = make_controller(monkeypatch, races_done=4)
+    c._track_found(found("Boo Cinema"))
+    c._track_found(found("DK Pass"))
+    assert [c.race_tracks[r]["track"] for r in (5, 6)] == ["Boo Cinema", "DK Pass"]
+    assert c._do_remove_track({"race": 5})["ok"]
+    assert {r: e["track"] for r, e in c.race_tracks.items()} == {5: "DK Pass"}
+    c.done = 5
+    c._track_found(found("Crown City"))
+    assert c.race_tracks[6]["track"] == "Crown City" and not c.race_tracks[6]["pushed"]
+    assert not c._do_remove_track({"race": 9})["ok"]
+
+
 def test_copy_track_picks(monkeypatch):
     c = make_controller(monkeypatch)
     copied = []
     monkeypatch.setitem(__import__("sys").modules, "pyperclip", type("clip", (), {"copy": staticmethod(copied.append)}))
-    assert not c._do_copy({"what": "tracks"})["ok"]            # nothing yet
+    assert not c._do_copy({"what": "tracks"})["ok"]
     for start, track in ((None, "Mario Bros. Circuit"), ("Acorn Heights", "Boo Cinema"), (None, "SNES Ghost Valley 2")):
         c._track_found(found(track, start))
         c.done += 1

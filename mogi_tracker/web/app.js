@@ -12,7 +12,8 @@
   let captureHover = false;
   let editingTag = null;
   const TAG_MAX = 10;           // session.CUSTOM_TAG_MAX
-  const PENCIL = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';   // the version the user said "Later" to
+  const PENCIL = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
+  const TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13M10 11v5.5M14 11v5.5"/></svg>';
 
   const KEY_NAMES = { down: "↓", up: "↑", left: "←", right: "→", space: "Space", enter: "Enter" };
   const prettyKey = (combo) => combo.split("+").map((k) => KEY_NAMES[k] || k).join(" + ");
@@ -128,6 +129,23 @@
         from.append(`from ${t.from}`);
         cap.append(from);
       }
+      const remove = el("button", "pill-btn ghost trk-remove");
+      remove.type = "button";
+      remove.title = "Wrong track? Remove it here";
+      remove.setAttribute("aria-label", "Remove this track");
+      remove.innerHTML = TRASH;
+      let armedAt = 0;
+      remove.addEventListener("click", () => {
+        if (remove.classList.contains("armed")) {
+          if (Date.now() - armedAt > 400) post("remove_track", { race: i + 1 });
+          return;
+        }
+        armedAt = Date.now();
+        remove.classList.add("armed");
+        remove.textContent = "Remove?";
+        setTimeout(() => { remove.classList.remove("armed"); remove.innerHTML = TRASH; }, 3000);
+      });
+      cap.append(remove);
       big.append(cap);
       pill.append(big);
       return pill;

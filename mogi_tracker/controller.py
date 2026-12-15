@@ -137,6 +137,8 @@ class Controller:
             self._note(action, label=out.get("label"))
         elif action in ("bank_all", "reset"):
             self._note(action)
+        elif action == "remove_track":
+            self._note(action, for_race=data.get("race"), ok=out.get("ok"))
         elif action == "settings":
             picked = {k: data[k] for k in self._NOTED_SETTINGS if k in data}
             if picked:
@@ -147,7 +149,8 @@ class Controller:
         used = {k: self.settings.get(k) for k in ("scoring", "lobby", "format", "races", "auto_lobby", "auto_format",
                                                   "auto_capture", "auto_accept", "player_points", "my_tag", "source",
                                                   "camera", "auto_tracks", "overlay_tracks")}
-        st["tracks"] = {str(r): {k: v for k, v in e.items() if k != "time"} for r, e in self.race_tracks.items()}
+        st["tracks"] = {str(r): {k: v for k, v in e.items() if k not in ("time", "pushed")}
+                        for r, e in self.race_tracks.items()}
         used["camera_size"] = capture.camera_size()
         try:
             path = records.save_report(st, used)
@@ -418,6 +421,7 @@ class Controller:
             race = self.session.race_info()["number"] + 1
             while race in self.race_tracks:     # the scores haven't caught up
                 race += 1
+            entry["pushed"] = race != self.session.race_info()["number"] + 1
             if race > self.session.races:
                 self.track_next = entry
             else:
@@ -427,6 +431,17 @@ class Controller:
                  "w/ icon" if seen.get("icon") is not None else "no icon")
         self._save_mogi()
         self.changed()
+
+    def _do_remove_track(self, data):
+        race = int(data.get("race") or 0)
+        gone = self.race_tracks.pop(race, None)
+        if gone is None:
+            return {"ok": False}
+        while self.race_tracks.get(race + 1, {}).get("pushed"):
+            self.race_tracks[race] = dict(self.race_tracks.pop(race + 1), pushed=False)
+            race += 1
+        log.info("track: removed %s from race %s", gone["track"] or gone["text"], data.get("race"))
+        return {"ok": True}
 
     def _track_failed(self, text):
         self.track_error = text
