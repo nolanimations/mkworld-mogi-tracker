@@ -21,6 +21,8 @@ DEFAULTS = {
     "auto_accept": False,        # apply point corrections without asking if the points add up
     "overlay_layout": "bar",
     "overlay_tracks": False,     # needs auto_tracks
+    "overlay_hide_racing": False,  # bar only: hide the picks while a race is on
+    "overlay_only_tracks": False,  # the picks without the scores
     "background": "dark",
     "player_points": True,
     "port": 12424,

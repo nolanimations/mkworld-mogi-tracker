@@ -422,6 +422,16 @@ def test_tracks_in_the_overlay_are_their_own_setting(monkeypatch):
     assert settings._clean({"overlay_tracks": True})["overlay_tracks"]
 
 
+def test_the_overlay_pick_options_are_kept(monkeypatch):
+    c = make_controller(monkeypatch)
+    c._save_settings = c._sync_watcher = c._sync_tracks = lambda: None
+    assert not c.settings["overlay_hide_racing"] and not c.settings["overlay_only_tracks"]
+    c._do_settings({"overlay_hide_racing": True, "overlay_only_tracks": True})
+    assert c.settings["overlay_hide_racing"] and c.settings["overlay_only_tracks"]
+    kept = settings._clean({"overlay_hide_racing": True, "overlay_only_tracks": "yes"})
+    assert kept["overlay_hide_racing"] and not kept["overlay_only_tracks"]
+
+
 def test_a_misread_track_is_removed_and_the_rest_stays(monkeypatch):
     c = make_controller(monkeypatch, races_done=4)
     c._track_found(found("Boo Cinema"))

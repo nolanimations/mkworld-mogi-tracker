@@ -13,7 +13,8 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; overflow: hidden; }
-#overlay { position: absolute; top: 0; left: 0; display: inline-block; padding: 8px; transform-origin: 0 0; }
+#overlay, .ghost { position: absolute; top: 0; left: 0; display: inline-block; padding: 8px; transform-origin: 0 0; }
+.ghost { pointer-events: none; }
 
 .tag, .rank, .left { font-family: var(--f-race); font-style: italic; }
 .tag, .rank, .score, .left, .diff, .missing { line-height: 1; white-space: nowrap; }
@@ -148,6 +149,14 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
   flex: none; align-self: center; display: grid; gap: 4px;
   margin-left: 8px; padding: 0 2px 0 12px; border-left: 2px solid var(--edge);
 }
+/* only picks */
+.bar.picks .tracks { margin-left: 0; padding-left: 2px; border-left: 0; }
+.list-picks {
+  display: inline-flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 24px;
+  background: var(--pill); box-shadow: inset 0 0 0 2px var(--edge);
+}
+.list-picks .tracks { display: grid; gap: 4px; }
+.list-picks .end { display: flex; justify-content: flex-end; align-items: center; gap: 10px; padding: 0 4px; }
 /* list */
 .with-rail { display: flex; gap: 8px; align-items: flex-start; }
 .rail { flex: none; display: flex; flex-direction: column; }

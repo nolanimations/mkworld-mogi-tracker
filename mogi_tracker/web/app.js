@@ -533,6 +533,11 @@
     $("overlay-tracks").disabled = !s.auto_tracks;
     $("overlay-tracks-row").classList.toggle("off", !s.auto_tracks);
     $("overlay-tracks-hint").hidden = s.auto_tracks;
+    const picks = s.auto_tracks && s.overlay_tracks;
+    $("overlay-only-tracks").checked = s.overlay_only_tracks;
+    $("overlay-only-row").hidden = !picks;
+    $("overlay-hide-racing").checked = s.overlay_hide_racing;
+    $("overlay-hide-row").hidden = !picks || s.overlay_layout !== "bar" || s.overlay_only_tracks;
     drawSeg("seg-overlay", [["bar", "Bar"], ["list", "List"]], s.overlay_layout, (v) => post("settings", { overlay_layout: v }));
     $("overlay-url").value = state.overlay_url;
     $("overlay-file").value = state.overlay_file;
@@ -676,6 +681,8 @@
   $("auto-capture").addEventListener("change", (e) => post("settings", { auto_capture: e.target.checked }));
   $("auto-tracks").addEventListener("change", (e) => post("settings", { auto_tracks: e.target.checked }));
   $("overlay-tracks").addEventListener("change", (e) => post("settings", { overlay_tracks: e.target.checked }));
+  $("overlay-only-tracks").addEventListener("change", (e) => post("settings", { overlay_only_tracks: e.target.checked }));
+  $("overlay-hide-racing").addEventListener("change", (e) => post("settings", { overlay_hide_racing: e.target.checked }));
   async function copyField(button, field) {
     $(field).select();
     try { await navigator.clipboard.writeText($(field).value); } catch { document.execCommand("copy"); }

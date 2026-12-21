@@ -28,6 +28,12 @@
       root.style.transform = `scale(${fixedScale})`;
       return;
     }
+    const picks = root.querySelector(".list-picks");
+    if (picks) {
+      const box = root.getBoundingClientRect();
+      root.style.transform = `scale(${floor3(Math.min(innerWidth / box.width, innerHeight / box.height))})`;
+      return;
+    }
     if (!bar) {
       fitList(root.querySelector(".list"));
       return;
@@ -172,6 +178,62 @@
     return wrap;
   }
 
+  // picks only
+  const ONLY_BAR = { height: 116, tiles: 86, reserve: 170 };
+  const ONLY_LIST = { width: 360, pad: 36, reserve: 80 };
+
+  function picksOnly(end, layout, state) {
+    const r = state.race, known = state.tracks.races, bar = layout !== "list";
+    const races = Array.from({ length: r.of }, (_, i) => ({ i, t: known[String(i + 1)] || null, now: i === r.number }));
+    const n = races.length;
+    const s = fixedScale > 0 ? fixedScale : bar ? innerHeight / ONLY_BAR.height : innerWidth / ONLY_LIST.width;
+    const room = bar ? { width: innerWidth / s - ONLY_BAR.reserve, height: ONLY_BAR.tiles }
+      : { width: ONLY_LIST.width - ONLY_LIST.pad, height: innerHeight / s - ONLY_LIST.reserve };
+    let best = null;
+    for (let rows = 1; rows <= n; rows++) {
+      const cols = Math.ceil(n / rows);
+      const h = Math.floor(Math.min((room.height - (rows - 1) * TILE_GAP) / rows, (room.width - (cols - 1) * TILE_GAP) / cols / TILE));
+      if (!best || h > best.h) best = { cols, h };
+    }
+    const grid = el("div", "tracks");
+    grid.style.gridTemplateColumns = `repeat(${best.cols}, auto)`;
+    grid.append(...races.map((x) => tile(x, best.h)));
+    const box = el("div", bar ? "bar picks" : "list-picks");
+    box.append(grid, end);
+    return box;
+  }
+
+  // Hide the picks during a race
+  const PICKS_WAIT = 5000, PICKS_FADE = { duration: 400, easing: "ease-in-out" };
+  let hidePicks = false, racing = null, picksTimer = null;
+
+  function watchRace(state, on) {
+    if (!on) {
+      clearTimeout(picksTimer);
+      hidePicks = false;
+      racing = null;
+      return;
+    }
+    const now = Boolean(state.tracks.races[String(state.race.number + 1)]);
+    if (now === racing) return;
+    const first = racing === null;
+    racing = now;
+    clearTimeout(picksTimer);
+    if (first) hidePicks = now;
+    else if (now !== hidePicks) picksTimer = setTimeout(() => crossfade(() => { hidePicks = now; }), PICKS_WAIT);
+  }
+
+  function crossfade(change) {
+    const ghost = root.cloneNode(true);
+    ghost.removeAttribute("id");
+    ghost.classList.add("ghost");
+    root.after(ghost);
+    change();
+    draw(last);
+    ghost.animate([{ opacity: 1 }, { opacity: 0 }], PICKS_FADE).finished.then(() => ghost.remove());
+    root.animate([{ opacity: 0 }, { opacity: 1 }], PICKS_FADE);
+  }
+
   function fitTiles() {
     for (const b of root.querySelectorAll(".tk:not(.todo) b")) {
       b.style.fontSize = "";
@@ -270,6 +332,9 @@
     const before = places();
     const layout = params.get("layout") || state.settings.overlay_layout;
     const ffa = state.format === "FFA";
+    const tracks = state.settings.overlay_tracks && state.tracks && state.tracks.on;
+    const only = tracks && state.settings.overlay_only_tracks;
+    watchRace(state, tracks && !only && layout !== "list" && state.settings.overlay_hide_racing);
     let teams = state.teams;
     if (!teams.length) {
       // no capture yet
@@ -279,7 +344,7 @@
     clearTimeout(pageTimer);
     let flipped = false;
     const perPage = layout === "list" ? LIST_PAGE : PAGE;
-    if (teams.length > perPage && (ffa || layout === "list")) {
+    if (teams.length > perPage && (ffa || layout === "list") && !only) {
       const pages = Math.ceil(teams.length / perPage), size = Math.ceil(teams.length / pages);
       const page = Math.floor(Date.now() / (PAGE_SECONDS * 1000)) % pages;
       flipped = shownPage !== null && page !== shownPage;
@@ -311,9 +376,8 @@
     left.append(el("span", "at", "@"), String(r.left));
     end.append(left);
     box.append(end);
-    const tracks = state.settings.overlay_tracks && state.tracks && state.tracks.on;
     root.style.transform = "none";
-    root.replaceChildren(tracks ? addTracks(box, end, layout, state) : box);
+    root.replaceChildren(only ? picksOnly(end, layout, state) : tracks && !hidePicks ? addTracks(box, end, layout, state) : box);
     fit();
     fitTags();
     fitTiles();
@@ -344,7 +408,7 @@
       else connect();
     }).catch(() => setTimeout(reconnect, 3000));
   }
-  addEventListener("resize", () => { fit(); fitTags(); fitTiles(); });
+  addEventListener("resize", () => { if (last) draw(last); });
   Promise.all(["italic 20px MKRace", "20px MKFallback", "20px MKScore"].map((f) => document.fonts.load(f, "A1★")))
     .catch(() => {}).then(() => ping().then((now) => { run = now; }).catch(() => {})).then(connect);
 })();

@@ -72,7 +72,8 @@ class Controller:
                 "settings": {k: self.settings[k] for k in
                              ("source", "monitor", "camera", "my_tag", "mark_my_tag", "auto_copy", "auto_capture",
                               "auto_accept", "overlay_layout", "background", "player_points", "auto_lobby",
-                              "auto_format", "auto_tracks", "overlay_tracks")},
+                              "auto_format", "auto_tracks", "overlay_tracks", "overlay_hide_racing",
+                              "overlay_only_tracks")},
                 "tracks": self._tracks_view(),
                 "hotkey": {"combo": self.hotkey.combo, "recording": self.hotkey.recording},
                 "watching": {"on": self.watcher is not None, "error": self.watch_error},
@@ -128,7 +129,7 @@ class Controller:
             self.records.note(what, self.session.race_info()["number"], **details)
 
     _NOTED_SETTINGS = ("lobby", "format", "auto_lobby", "auto_format", "races", "player_points", "my_tag", "auto_accept",
-                       "auto_tracks", "overlay_tracks")
+                       "auto_tracks", "overlay_tracks", "overlay_hide_racing", "overlay_only_tracks")
 
     def _note_action(self, action, data, out):
         if action in ("adjust", "custom_tag"):
@@ -148,7 +149,8 @@ class Controller:
         st = self.session.snapshot(self.settings["my_tag"])
         used = {k: self.settings.get(k) for k in ("scoring", "lobby", "format", "races", "auto_lobby", "auto_format",
                                                   "auto_capture", "auto_accept", "player_points", "my_tag", "source",
-                                                  "camera", "auto_tracks", "overlay_tracks")}
+                                                  "camera", "auto_tracks", "overlay_tracks", "overlay_hide_racing",
+                                                  "overlay_only_tracks")}
         st["tracks"] = {str(r): {k: v for k, v in e.items() if k not in ("time", "pushed")}
                         for r, e in self.race_tracks.items()}
         used["camera_size"] = capture.camera_size()
@@ -625,7 +627,8 @@ class Controller:
             self.session.races = self.settings["races"] = races
         before = (self.settings["source"], self.settings["camera"])
         for key in ("source", "monitor", "camera", "my_tag", "mark_my_tag", "auto_copy", "auto_capture", "auto_accept",
-                    "overlay_layout", "background", "player_points", "auto_tracks", "overlay_tracks"):
+                    "overlay_layout", "background", "player_points", "auto_tracks", "overlay_tracks", "overlay_hide_racing",
+                    "overlay_only_tracks"):
             if key in data and (key not in settings.OPTIONS or data[key] in settings.OPTIONS[key]):
                 self.settings[key] = data[key]
         self._save_settings()
