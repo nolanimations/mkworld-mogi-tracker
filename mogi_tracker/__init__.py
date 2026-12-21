@@ -1,2 +1,2 @@
-__version__ = "1.1.0-rc2"
+__version__ = "1.1.0"
 APP_NAME = "MKWorld Mogi Tracker"
