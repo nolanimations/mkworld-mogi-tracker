@@ -118,6 +118,8 @@ SEEN_TIPS = {
     ("Peach Stadium", "Crown City"): (1378, 770, -1),
     ("Moo Moo Meadows", "Peach Stadium"): (1509, 770, -1),
     ("Mario Circuit", "Peach Stadium"): (1506, 788, -1),        # same direction as Moo Moo Meadows
+    ("Crown City", "Peach Stadium"): (1640, 306, 1),
+    ("DK Spaceport", "Peach Stadium"): (1588, 306, 1),          # same direction as Crown City
     ("Salty Salty Speedway", "DK Pass"): (1503, 305, 1),
     ("Great ? Block Ruins", "Salty Salty Speedway"): (1484, 304, 1),
     ("Crown City", "Koopa Troopa Beach"): (1641, 740, -1),
