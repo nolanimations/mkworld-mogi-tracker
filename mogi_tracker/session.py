@@ -206,9 +206,143 @@ class AutoSetup:
             self._vote_format([p["name"] for p in self.last_players])
 
 
-class Session(CustomTags, AutoSetup):
+class Moves:
+    """Drag players, no drags, no pins.
+    prev_auto keeps the automatic teams' totals from before the last capture
+    pin: {"team", "moved"}"""
+
+    prev_auto = None
+
+    def _pinned(self):
+        return [pl for pl in self.places + self.old_room + self.room_before if pl.get("pin")]
+
+    def move_player(self, place, team, name=None):
+        pl = next((pl for pl in self.places if pl["id"] == place), None)
+        if pl is None or pl.get("open") or self.format == teams.FFA:
+            return False
+        if name is not None and name != pl["name"] and not self._is_origin(pl, player_key(name)):
+            return False                          # room change?
+        if team is None:
+            if not (pl.get("pin") or {}).get("moved"):
+                return False
+            self._push_undo(f"{pl['name']} back to automatic")
+            self._unpin(pl)
+        else:
+            if team == pl["team"] or team not in self.keys():
+                return False
+            self._push_undo(f"moving {pl['name']}")
+            if not self._pinned():
+                self.prev_auto = copy.copy(self.prev_totals)
+            for other in self.places:
+                if other["team"] in (pl["team"], team) and not other.get("pin"):
+                    other["auto"], other["pin"] = other["team"], {"team": other["team"], "moved": False}
+                    other["in"], other["auto_in"] = self._where(other), self._where(other, "auto_in")
+            pl["pin"] = {"team": team, "moved": team != pl["auto"]}
+            self._seat(pl, team)
+        if not any(p["pin"]["moved"] for p in self._pinned()):
+            self._all_automatic()
+        return True
+
+    def _emptied(self):
+        return {pl["auto"] for pl in self.places if pl.get("pin")} - {pl["team"] for pl in self.places}
+
+    def _unpin(self, pl):
+        pl.pop("pin", None)
+        auto = pl.pop("auto", None) if "total" in pl else pl.get("auto")
+        self._seat(pl, auto or pl["team"])
+
+    def _unpin_all(self):
+        if self._pinned():
+            self._all_automatic()
+
+    def _all_automatic(self):
+        for pl in self.places + self.old_room:
+            self._unpin(pl)
+        for old in self.room_before:
+            old.pop("pin", None)
+            self._seat_unbanked(old, None, False)
+        self.prev_totals, self.prev_auto = self.prev_auto, None
+        self.prev_ranks = None if self.prev_totals is None else self._ranks(self.prev_totals)
+
+    def _auto_totals(self):
+        out = self._totals()
+        for pl in self.places + self.old_room:
+            if pl.get("pin") and "total" in pl:
+                points = pl["total"] + pl["carried"]
+                self._shift(out, {pl["team"]: points}, {pl["auto"] or pl["team"]: points})
+            self._shift(out, self._where(pl), self._where(pl, "auto_in"))
+        known = {pl.get("auto") or pl["team"] for pl in self.places}
+        return {k: n for k, n in out.items() if n or k in known}
+
+    def _seat(self, pl, team):
+        was, pl["team"] = pl["team"], team
+        moved = (pl.get("pin") or {}).get("moved")
+        if "total" in pl:
+            prev = pl.get("prev") or {"points": 0, "in": was, "auto": was}
+            to = team if moved else prev["auto"]
+            self._shift(self.prev_totals, {prev["in"]: prev["points"]}, {to: prev["points"]})
+            pl["prev"] = {**prev, "in": to}
+            for old in self.room_before:          # not banked
+                if old.get("id") == pl["id"]:
+                    self._seat_unbanked(old, team, moved)
+            for s in self.suggestions:
+                self._retag(s, pl, was)
+        there = {team: sum(self._where(pl).values())} if moved else self._where(pl, "auto_in")
+        for points in (self.bank, self.banked, self.prev_totals):
+            self._shift(points, self._where(pl), there)
+        pl["in"] = there
+        if self.prev_totals is not None:
+            self.prev_ranks = self._ranks(self.prev_totals)
+
+    def _seat_unbanked(self, old, team, moved):
+        if "now" not in old:
+            return
+        now, was = old["now"], old["team"]
+        team = team if moved else old["auto"]
+        for s in self.suggestions:
+            if s["kind"] == "room":
+                adds = {a["key"]: a["points"] for a in s["adds"]}
+                self._shift(adds, {was: now}, {team: now})
+                s["adds"] = [{"team": None, "seat": None, "key": k, "points": n} for k, n in adds.items() if n]
+        here, there = self._where(old), self._where(old, "auto_in")
+        if moved:
+            there = {team: sum(here.values())}
+        for points in (self.bank, self.banked, self.prev_totals):
+            self._shift(points, {**here, was: here[was] - now}, {**there, team: there[team] - now})
+        old["in"], old["team"] = there, team
+
+    def _retag(self, s, pl, was):
+        for a in s["adds"]:
+            if a.get("place") == pl["id"]:
+                a["team"] = pl["team"]
+                if s["kind"] == "rejoin":
+                    old, new = (f" for {self._tag(k)}" for k in (was, pl["team"]))
+                    s["button"] = s["button"].removesuffix(old) + new
+
+    @staticmethod
+    def _where(pl, which="in"):
+        return dict(pl.get(which) or ({pl["team"]: pl["earlier"]} if pl.get("earlier") else {}))
+
+    @staticmethod
+    def _shift(points, here, there):
+        if points is None:
+            return
+        for sign, part in ((-1, here), (1, there)):
+            for team, n in part.items():
+                points[team] = points.get(team, 0) + sign * n
+
+    def _uneven(self, rows):
+        size = teams.TEAM_SIZES.get(self.format)
+        if self.places and self._pinned():
+            for r in rows:
+                if len(r["members"]) != size:
+                    r["seats"] = f"{len(r['members'])}/{size}"
+        return rows
+
+
+class Session(CustomTags, AutoSetup, Moves):
     _FIELDS = ("lobby", "format", "bank", "display", "places", "last_players", "prev_totals", "prev_ranks",
-               "suggestions", "custom", "old_room", "room_before", "format_auto", "format_vote", "banked")
+               "suggestions", "custom", "old_room", "room_before", "format_auto", "format_vote", "banked", "prev_auto")
 
     def __init__(self, lobby=24, fmt="4v4", races=TOTAL_RACES):
         self.lobby = lobby
@@ -225,6 +359,7 @@ class Session(CustomTags, AutoSetup):
         self.last_players = []
         self.prev_totals = None
         self.prev_ranks = None
+        self.prev_auto = None
         self.suggestions = []
         self.old_room = []
         self.room_before = []
@@ -268,12 +403,13 @@ class Session(CustomTags, AutoSetup):
         mogi = {pl["id"]: pl["total"] + pl["carried"] + pl.get("earlier", 0) for pl in self.places}
         for pl in sorted(self.places, key=lambda pl: pl["order"]):
             out.setdefault(pl["team"], []).append({
+                "id": pl["id"], "moved": bool((pl.get("pin") or {}).get("moved")), "open": bool(pl.get("open")),
                 "name": pl["name"], "total": pl["total"] + pl["carried"], "mogi": mogi[pl["id"]],
                 "rank": 1 + sum(m > mogi[pl["id"]] for m in mogi.values()), "last": pl.get("last")})
         return out
 
     def keys(self):
-        return set(self.live) | set(self.bank)
+        return set(self.live) | set(self.bank) | self._emptied()
 
     def total(self, key):
         return self.live.get(key, 0) + self.bank.get(key, 0)
@@ -308,6 +444,7 @@ class Session(CustomTags, AutoSetup):
             return
         if undo:
             self._push_undo("room size")
+        self._unpin_all()
         self.lobby = lobby
         if self.format not in teams.formats_for(lobby):
             self.format = "4v4"
@@ -318,6 +455,7 @@ class Session(CustomTags, AutoSetup):
             return
         if undo:
             self._push_undo("format")
+        self._unpin_all()
         self.format = fmt
         self._regroup()
 
@@ -432,8 +570,11 @@ class Session(CustomTags, AutoSetup):
         self._race_now = self.race_info()["number"]          # races before this capture
         grouped = self._group(players)
         totals_before, ranks_before = self._totals(), self._ranks()
+        auto_before = self._auto_totals() if self._pinned() else None
         had_scores = any(totals_before.values())
         live_before = self.live
+        prev = {pl["id"]: {"points": pl["total"] + pl["carried"], "in": pl["team"], "auto": pl.get("auto") or pl["team"]}
+                for pl in self.places}
         self._offered, self._points_before = set(), self.grand_total()
         self.suggestions = [s for s in self.suggestions if s["kind"] != "note"]
         order = {id(p): i for i, p in enumerate(grouped)}
@@ -462,6 +603,7 @@ class Session(CustomTags, AutoSetup):
                 for pl, p in pairs:
                     pl["carried"], pl["away"], pl["stand_in"], pl["start"] = 0, False, False, 0
                     pl["past"], pl["fixes"] = [], []
+                prev = {i: was for i, was in prev.items() if i in kept}      # a new place can get the id of one that's gone
                 self.places = [pl for pl, _ in pairs]
                 notes = []
             else:
@@ -472,7 +614,7 @@ class Session(CustomTags, AutoSetup):
         for pl, p in pairs:
             pl.update(total=p["total_score"], name=p["name"], pk=player_key(p["name"]), order=order[id(p)],
                       away=False)
-        self._bring_over([pl for pl, _ in new])
+        self._bring_over([pl for pl, _ in new], pins=True)
         self._finishes(pairs, again)
         for pl, p in pairs:
             if not pl["stand_in"] and _alike(player_key(p["name"]), pl["origin"]) >= MISREAD_ALIKE:
@@ -486,9 +628,12 @@ class Session(CustomTags, AutoSetup):
         race = self.race_info()["number"]
         for pl, _ in pairs:
             pl["seen"] = race
+        for pl in self.places:
+            pl["prev"] = prev.get(pl["id"]) or {"points": 0, "in": pl["team"], "auto": pl.get("auto") or pl["team"]}
         self.last_players = [{"name": p["name"], "total": p["total_score"]} for p in grouped]
         self.prev_totals = totals_before if had_scores else None
         self.prev_ranks = ranks_before if had_scores else None
+        self.prev_auto = auto_before if had_scores else None
 
     def _reopened(self, pairs):
         drops = [1 for pl, p in pairs if p["total_score"] < pl["total"]]
@@ -707,9 +852,17 @@ class Session(CustomTags, AutoSetup):
         return table if players * 2 >= self.lobby and wrong * 6 <= players else None
 
     def _had(self, pl, earlier=True):
-        return {"names": pl["aliases"] or [pl["pk"]],
-                "points": pl["total"] + pl["carried"] + (pl.get("earlier", 0) if earlier else 0),
-                "team": pl["team"], "segs": copy.deepcopy(self._segments(pl, earlier))}
+        had = {"names": pl["aliases"] or [pl["pk"]],
+               "points": pl["total"] + pl["carried"] + (pl.get("earlier", 0) if earlier else 0),
+               "team": pl["team"], "segs": copy.deepcopy(self._segments(pl, earlier)),
+               "id": None if earlier else pl["id"], "now": pl["total"] + pl["carried"],
+               "auto": pl.get("auto") or pl["team"]}
+        for which, team in (("in", pl["team"]), ("auto_in", pl.get("auto") or pl["team"])):
+            had[which] = self._where(pl, which) if earlier else {}
+            had[which][team] = had[which].get(team, 0) + pl["total"] + pl["carried"]
+        if pl.get("pin"):
+            had["pin"] = dict(pl["pin"])
+        return had
 
     # for indivs
     def _shown_name(self, pl):
@@ -729,7 +882,7 @@ class Session(CustomTags, AutoSetup):
     def _segments(self, pl, earlier=True):
         return (pl.get("earlier_segs", []) if earlier else []) + pl.get("past", []) + [self._occupant(pl)]
 
-    def _bring_over(self, places):
+    def _bring_over(self, places, pins=False):
         """Players keep the points they had in banked rooms for their own standings"""
         fits = sorted(((max(_alike(pl["pk"], n) for n in old["names"]), i, j)
                        for i, pl in enumerate(places) for j, old in enumerate(self.old_room)), reverse=True)
@@ -737,8 +890,17 @@ class Session(CustomTags, AutoSetup):
         for ratio, i, j in fits:
             if ratio >= NAME_MATCH and i not in used_i and j not in used_j:
                 used_i.add(i), used_j.add(j)
-                places[i]["earlier"] = places[i].get("earlier", 0) + self.old_room[j]["points"]
-                places[i]["earlier_segs"] = places[i].get("earlier_segs", []) + self.old_room[j].get("segs", [])
+                pl, old = places[i], self.old_room[j]
+                for which in ("in", "auto_in"):
+                    there = self._where(pl, which) if pl.get("earlier") else {}
+                    self._shift(there, {}, old.get(which) or {old.get("team"): old["points"]})
+                    pl[which] = there
+                pl["earlier"] = pl.get("earlier", 0) + old["points"]
+                pl["earlier_segs"] = pl.get("earlier_segs", []) + old.get("segs", [])
+                if pins and old.get("pin"):
+                    pl["pin"], pl["auto"] = old["pin"], None
+                elif not pins and pl.get("prev"):
+                    pl["prev"] = {**pl["prev"], "points": 0}
         self.old_room = [old for j, old in enumerate(self.old_room) if j not in used_j]
 
     def _eleven_player_start(self, pairs):
@@ -819,7 +981,15 @@ class Session(CustomTags, AutoSetup):
                       sure=sure)
 
     def _vote_teams(self, pairs):
-        """Each place votes for the team its group belongs to (stand-ins don't vote)"""
+        """Normal grouping from before"""
+        pinned = [pl for pl in self.places if pl.get("pin")]
+        for pl in pinned:
+            pl["team"] = pl["auto"]
+        self._vote_groups(pairs)
+        for pl in pinned:
+            pl["auto"], pl["team"] = pl["team"], pl["pin"]["team"]
+
+    def _vote_groups(self, pairs):
         groups, labels = collections.defaultdict(list), {}
         for pl, p in pairs:
             tag = p.get("team_identifier") or "NoTag"
@@ -1022,6 +1192,8 @@ class Session(CustomTags, AutoSetup):
         live, members = self.live, self.members
         totals = {k: t for k, t in self._totals().items() if t != 0}
         ranks = self._ranks(totals)
+        for key in self._emptied() - set(totals):
+            totals[key], ranks[key] = 0, 1 + sum(t > 0 for t in totals.values())
         mine = self.resolve_tag(my_tag)[1] if my_tag else None
         mine = mine if isinstance(mine, str) else None
         rows, above = [], None
@@ -1052,7 +1224,7 @@ class Session(CustomTags, AutoSetup):
             r["short"] = full if first_chars[full[0]] > 1 else full[0]
             if self.format == teams.FFA:
                 r["short"] = r["tag"]
-        return self._with_custom(rows)
+        return self._with_custom(self._uneven(rows))
 
     def indivs(self):
         """[(tag or None in FFA, [(name, parts, races or None)], adjustment)] in standings order"""
@@ -1126,6 +1298,7 @@ class Session(CustomTags, AutoSetup):
                             for s in self.suggestions],
             "format_hint": self.format_hint(),
             "format_auto": self.format_auto,
+            "movable": self.format != teams.FFA,
             "captured": bool(self.last_players),
             "undo": self.undo_label(),
         }

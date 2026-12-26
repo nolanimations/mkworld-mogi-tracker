@@ -160,6 +160,7 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 /* list */
 .with-rail { display: flex; gap: 8px; align-items: flex-start; }
 .rail { flex: none; display: flex; flex-direction: column; }
+.no-picks .rail, .no-picks .strip { visibility: hidden; }
 #overlay[data-tracks="strip"] .rail, #overlay:not([data-tracks="strip"]) .strip { display: none; }
 .list .strip {
   position: relative; flex: 1 1 0; min-width: 0; overflow: hidden; align-self: center;

@@ -162,3 +162,14 @@ def test_a_report_has_the_captures_journal_standings_and_a_private_log(monkeypat
         assert json.loads(z.read("standings.json"))["race"]["number"] == 3
         used = json.loads(z.read("settings.json"))
         assert "port" not in used and "hotkey" not in used and used["format"] == c.settings["format"]
+
+
+def test_a_moved_player_is_saved_with_the_mogi(monkeypatch):
+    c = make_controller(monkeypatch, played(5))
+    row, other = c.session.standings()[:2]
+    who = row["members"][0]
+    assert not c.act("move_player", {"place": who["id"], "team": other["key"], "name": "Somebody Else"})["ok"]
+    assert c.act("move_player", {"place": who["id"], "team": other["key"], "name": who["name"]})["ok"]
+    saved = records.load_mogi(c.settings["scoring"])[0]
+    assert [m["name"] for r in saved.standings() for m in r["members"] if m["moved"]] == [who["name"]]
+    assert c.act("undo", {})["ok"] and not any(m["moved"] for r in c.session.standings() for m in r["members"])

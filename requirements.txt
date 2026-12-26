@@ -7,3 +7,4 @@ pywebview
 keyboard
 pyperclip
 pygrabber
+truststore

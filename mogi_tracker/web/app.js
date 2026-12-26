@@ -11,8 +11,10 @@
   let laterUpdate = null;
   let captureHover = false;
   let editingTag = null;
+  let dragging = null;          // the player being dragged to another team
   const TAG_MAX = 10;           // session.CUSTOM_TAG_MAX
   const PENCIL = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
+  const BACK = '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" d="M4 4v6h6M4.6 10A8.500 8.500 0 1 1 4 15"/></svg>';
   const TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13M10 11v5.5M14 11v5.5"/></svg>';
 
   const KEY_NAMES = { down: "↓", up: "↑", left: "←", right: "→", space: "Space", enter: "Enter" };
@@ -266,6 +268,7 @@
 
   function drawBoard() {
     const board = $("board");
+    if (dragging) return;          // redrawn when it's dropped
     if (editingTag && state.teams.some((t) => t.key === editingTag)) return;   // redrawn when the edit ends
     const before = new Map([...board.querySelectorAll(".row")].map((r) => [r.dataset.key, r.getBoundingClientRect().top]));
     for (const key of openKeys) if (!state.teams.some((t) => t.key === key)) openKeys.delete(key);
@@ -302,8 +305,13 @@
       pen.addEventListener("click", (e) => { e.stopPropagation(); editTag(t, tag, pen); });
       const line = el("div", "tag-line");
       line.append(tag, pen);
+      if (t.seats) {
+        const seats = el("span", "seats", t.seats);
+        seats.title = `${t.seats.split("/")[0]} players, a team should have ${t.seats.split("/")[1]}`;
+        line.append(seats);
+      }
       who.append(line);
-      const members = el("span", "members");
+      const members = el("span", "members" + (state.movable && !open ? " pills" : ""));
       if (t.bank) members.append(el("span", "bank-chip", `bank ${t.bank > 0 ? "+" : ""}${t.bank}`));
       const shown = state.settings.player_points ? [...t.members].sort((a, b) => b.total - a.total) : t.members;
       shown.forEach((m, i) => {
@@ -312,6 +320,10 @@
           return;
         }
         if (open) return;
+        if (state.movable) {
+          members.append(playerPill(t, m));
+          return;
+        }
         if (i) members.append(", ");
         members.append(m.name);
         if (state.settings.player_points) members.append(" ", el("b", "pp", m.total));
@@ -352,6 +364,97 @@
       const dy = was === undefined ? 0 : was - row.getBoundingClientRect().top;
       if (dy) row.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" });
     }
+  }
+
+  // Drag a player onto another team
+  const DRAG_FROM = 5, EDGE = 56, SCROLL_SPEED = 900;     // px, px, px/s
+
+  function playerPill(t, m) {
+    const pill = el("span", "pl" + (m.moved ? " moved" : ""), m.name);
+    if (state.settings.player_points) pill.append(" ", el("b", "pp", m.total));
+    if (m.open) {
+      pill.classList.add("fixed");
+      return pill;
+    }
+    pill.title = "Drag to another team to move this player";
+    if (m.moved) {
+      const back = el("button", "pl-back");
+      back.type = "button";
+      back.innerHTML = BACK;
+      back.title = "Go back to original team";
+      back.setAttribute("aria-label", `${m.name}: back to the automatic team`);
+      back.addEventListener("pointerdown", (e) => e.stopPropagation());
+      back.addEventListener("click", (e) => { e.stopPropagation(); post("move_player", { place: m.id, team: null, name: m.name }); });
+      pill.append(back);
+    }
+    pill.addEventListener("pointerdown", (e) => { if (e.button === 0 && !dragging) startDrag(e, pill, t, m); });
+    return pill;
+  }
+
+  function startDrag(down, pill, t, m) {
+    const board = $("board"), box = pill.getBoundingClientRect();
+    let ghost = null, over = null, x = down.clientX, y = down.clientY, last = 0, frame = 0;
+
+    const aim = () => {
+      const hit = document.elementFromPoint(x, y);
+      const row = hit && hit.closest("#board .row");
+      const next = row && row.dataset.key !== t.key ? row : null;
+      if (next === over) return;
+      if (over) over.classList.remove("drop");
+      if (next) next.classList.add("drop");
+      over = next;
+    };
+    // keep scrolling
+    const scroll = (now) => {
+      const { top, bottom } = board.getBoundingClientRect();
+      const push = Math.max(-1, Math.min(1, y > bottom - EDGE ? (y - bottom + EDGE) / EDGE : y < top + EDGE ? (y - top - EDGE) / EDGE : 0));
+      if (push && last) {
+        board.scrollTop += push * SCROLL_SPEED * Math.min(0.05, (now - last) / 1000);
+        aim();
+      }
+      last = now;
+      frame = requestAnimationFrame(scroll);
+    };
+    const move = (e) => {
+      if (e.pointerId !== down.pointerId) return;
+      x = e.clientX;
+      y = e.clientY;
+      if (!ghost) {
+        if (Math.hypot(x - down.clientX, y - down.clientY) < DRAG_FROM) return;
+        dragging = m.id;
+        ghost = pill.cloneNode(true);
+        ghost.classList.add("pl-ghost");
+        ghost.style.width = `${box.width}px`;
+        document.body.append(ghost);
+        document.body.classList.add("moving-player");
+        pill.classList.add("taken");
+        frame = requestAnimationFrame(scroll);
+      }
+      ghost.style.transform = `translate(${box.left + x - down.clientX}px, ${box.top + y - down.clientY}px)`;
+      aim();
+    };
+    const end = async (drop) => {
+      for (const [name, f] of listeners) window.removeEventListener(name, f, true);
+      if (!ghost) return;
+      cancelAnimationFrame(frame);
+      ghost.remove();
+      document.body.classList.remove("moving-player");
+      const team = drop && over && over.dataset.key;
+      const noClick = (e) => { e.stopPropagation(); e.preventDefault(); };
+      window.addEventListener("click", noClick, true);
+      setTimeout(() => window.removeEventListener("click", noClick, true), 0);
+      if (team) await post("move_player", { place: m.id, team, name: m.name });
+      dragging = null;
+      drawBoard();
+    };
+    const listeners = [
+      ["pointermove", move],
+      ["pointerup", (e) => { if (e.pointerId === down.pointerId) end(true); }],
+      ["pointercancel", () => end(false)],
+      ["blur", (e) => { if (e.target === window) end(false); }],
+      ["keydown", (e) => { if (e.key === "Escape" && ghost) { e.stopPropagation(); end(false); } }],
+    ];
+    for (const [name, f] of listeners) window.addEventListener(name, f, true);
   }
 
   // Custom tags are only cosmetic. Saving any text makes it the team's tag, also the read tag typed again (that one
@@ -537,7 +640,7 @@
     $("overlay-only-tracks").checked = s.overlay_only_tracks;
     $("overlay-only-row").hidden = !picks;
     $("overlay-hide-racing").checked = s.overlay_hide_racing;
-    $("overlay-hide-row").hidden = !picks || s.overlay_layout !== "bar" || s.overlay_only_tracks;
+    $("overlay-hide-row").hidden = !picks || s.overlay_only_tracks;
     drawSeg("seg-overlay", [["bar", "Bar"], ["list", "List"]], s.overlay_layout, (v) => post("settings", { overlay_layout: v }));
     $("overlay-url").value = state.overlay_url;
     $("overlay-file").value = state.overlay_file;

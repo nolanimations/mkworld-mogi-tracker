@@ -386,6 +386,41 @@ def normalize_grouping(grouping, expected_teams: int, team_size: int):
     return normalized
 
 
+def split_same_tag(members, count: int, team_size: int):
+    """Split the players of `count` full teams that start with the same character"""
+    members = sorted(members, key=lambda p: str(p.get("full_name", "")))
+    name = lambda p: upper_latin(str(p.get("full_name", "")).strip())   # noqa E731
+    lead = lambda p: extract_leading_token(p.get("full_name"))   # noqa E731
+    trail = lambda p: extract_trailing_token(p.get("full_name"))   # noqa E731
+    keys = [lambda p, n=n: lead(p)[:n] for n in (2, 3)] + [lambda p, n=n: name(p)[:n] for n in (2, 3)] \
+        + [lambda p, n=n: trail(p)[-n:] for n in (3, 2)]
+    pieces = min((list(bucket_by(members, key).values()) for key in keys),
+                 key=lambda found: _misplaced([len(v) for v in found], count, team_size))
+    pieces.sort(key=len, reverse=True)
+    groups = [v[:team_size] for v in pieces[:count]]
+    groups += [[] for _ in range(count - len(groups))]
+    placed = {id(p) for v in groups for p in v}
+    for player in members:
+        if id(player) not in placed:
+            max((v for v in groups if len(v) < team_size), key=lambda v: name_affinity(player, v)).append(player)
+    return groups
+
+
+def split_shared_tags(first_char_groups, expected_teams: int, team_size: int):
+    """Say that every group is one or more full teams, and together they are the right number of teams.
+    Only the groups with several teams in them are split, the other teams are already complete. None if this isn't the case"""
+    counts = {k: len(v) // team_size for k, v in first_char_groups.items()}
+    if any(len(v) % team_size for v in first_char_groups.values()) or sum(counts.values()) != expected_teams:
+        return None
+    out = {}
+    for key, members in first_char_groups.items():
+        if counts[key] == 1:
+            out[key] = members
+        else:
+            out.update({f"{key}:{i}": v for i, v in enumerate(split_same_tag(members, counts[key], team_size))})
+    return out
+
+
 def assign_final_teams(grouping):
     used = set()
     for key in sorted(grouping):
@@ -496,9 +531,15 @@ def group_teams_first_char_primary(raw_data, team_format="4v4", lobby_size=24):
         if did_suffix_merge:
             refinement_needed = True
 
+    shared_tags = None
+    if refinement_needed and not did_suffix_merge:
+        shared_tags = split_shared_tags(first_char_groups, expected_teams, team_size)
+
     # Fast
     if not refinement_needed:
         assign_final_teams(first_char_groups)
+    elif shared_tags:
+        assign_final_teams(shared_tags)
     else:
         # Only do this on mismatch
         candidates = [("first-char", first_char_groups)]

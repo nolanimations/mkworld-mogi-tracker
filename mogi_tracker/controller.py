@@ -138,6 +138,8 @@ class Controller:
             self._note(action, label=out.get("label"))
         elif action in ("bank_all", "reset"):
             self._note(action)
+        elif action == "move_player":
+            self._note(action, player=data.get("name"), team=data.get("team"), ok=out.get("ok"))
         elif action == "remove_track":
             self._note(action, for_race=data.get("race"), ok=out.get("ok"))
         elif action == "settings":
@@ -508,6 +510,11 @@ class Controller:
 
     def _do_custom_tag(self, data):
         return {"ok": self.session.set_custom_tag(str(data.get("key", "")), data.get("tag", ""))}
+
+    def _do_move_player(self, data):
+        move = getattr(self.session, "move_player", None)      # not in classic
+        team, name = data.get("team"), data.get("name")
+        return {"ok": bool(move) and move(data.get("place"), team and str(team), name and str(name))}
 
     def _do_typing(self, data):
         self.typing = bool(data.get("on"))

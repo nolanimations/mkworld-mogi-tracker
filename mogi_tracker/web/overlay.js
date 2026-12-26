@@ -334,7 +334,7 @@
     const ffa = state.format === "FFA";
     const tracks = state.settings.overlay_tracks && state.tracks && state.tracks.on;
     const only = tracks && state.settings.overlay_only_tracks;
-    watchRace(state, tracks && !only && layout !== "list" && state.settings.overlay_hide_racing);
+    watchRace(state, tracks && !only && state.settings.overlay_hide_racing);
     let teams = state.teams;
     if (!teams.length) {
       // no capture yet
@@ -377,7 +377,9 @@
     end.append(left);
     box.append(end);
     root.style.transform = "none";
-    root.replaceChildren(only ? picksOnly(end, layout, state) : tracks && !hidePicks ? addTracks(box, end, layout, state) : box);
+    const keepRoom = layout === "list";
+    root.classList.toggle("no-picks", hidePicks && keepRoom);
+    root.replaceChildren(only ? picksOnly(end, layout, state) : tracks && (!hidePicks || keepRoom) ? addTracks(box, end, layout, state) : box);
     fit();
     fitTags();
     fitTiles();

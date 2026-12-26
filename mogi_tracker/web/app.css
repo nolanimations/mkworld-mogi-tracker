@@ -369,6 +369,41 @@ button { cursor: pointer; }
 .row.mine .members { color: rgba(36, 26, 0, 0.8); font-weight: 600; }
 .members .pp { color: #fff; font-weight: 800; }
 .row.mine .members .pp { color: #241a00; }
+/* players that can be dragged to another team */
+.members.pills { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 1px 0 3px; overflow: visible; white-space: normal; user-select: none; }
+.pl {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 1px 8px 2px; border-radius: 999px;
+  white-space: pre; line-height: 1.35; cursor: grab; touch-action: none; user-select: none;
+  background: rgba(255, 255, 255, 0.09); transition: background 0.12s;
+}
+.pl:hover { background: rgba(255, 255, 255, 0.2); }
+.row.mine .pl { background: rgba(36, 26, 0, 0.11); }
+.row.mine .pl:hover { background: rgba(36, 26, 0, 0.2); }
+.pl.moved { box-shadow: inset 0 0 0 1.5px var(--yellow); }
+.row.mine .pl.moved { box-shadow: inset 0 0 0 1.5px rgba(36, 26, 0, 0.65); }
+.pl.taken { opacity: 0.35; }
+.pl.fixed { cursor: inherit; opacity: 0.7; }
+.pl-back {
+  display: grid; place-items: center; width: 17px; height: 17px; margin-right: -5px; padding: 0; border: 0; border-radius: 50%;
+  color: inherit; background: transparent; cursor: pointer;
+}
+.pl-back:hover, .pl-back:focus-visible { background: rgba(255, 255, 255, 0.25); }
+.pl-ghost {
+  position: fixed; left: 0; top: 0; z-index: 90; pointer-events: none; font-size: 12px; font-weight: 600;
+  color: #fff; background: #3a3634; box-shadow: inset 0 0 0 1.5px var(--yellow), 0 6px 16px rgba(0, 0, 0, 0.5);
+}
+.pl-ghost .pp { font-weight: 800; }
+body.moving-player, body.moving-player * { cursor: grabbing !important; }
+.row.drop { filter: brightness(1.3); box-shadow: inset 0 0 0 3px var(--yellow), 0 3px 0 rgba(0, 0, 0, 0.25); }
+.row.mine.drop { box-shadow: inset 0 0 0 3px #fff, 0 3px 0 rgba(0, 0, 0, 0.25); }
+.row:not(.open):has(.pills) { flex: 0 1 70px; max-height: none; min-height: min-content !important; border-radius: 35px; }
+.row:not(.open):has(.pills) > .who { min-height: 46px; justify-content: center; }
+.board:not(.dense):has(.row.open) .row:not(.open) > .who { min-height: 54px; }
+.board.dense .row:not(.open):has(.pills) > .who { min-height: 40px; justify-content: flex-start; }
+.seats {
+  flex: none; margin-left: 4px; padding: 1px 8px 2px; border-radius: 999px; font: 800 12px/1.3 var(--f-ui); font-style: normal;
+  color: #fff; background: var(--red);
+}
 .bank-chip {
   display: inline-block; margin-right: 7px; padding: 0 7px; border-radius: 999px; font-weight: 700; font-size: 11px;
   color: #241a00; background: rgba(255, 212, 38, 0.92);

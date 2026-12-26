@@ -1,3 +1,5 @@
+import random
+
 from mogi_tracker import teams
 
 
@@ -32,3 +34,27 @@ def test_rebalance_moves_the_player_that_fits_the_short_team():
     out = teams.rebalance(grouping, 2)
     assert sorted(m["full_name"] for m in out["I"]) == ["I:·I Tirane", "Xl:·l 9000K"]
     assert teams.rebalance({"L": [p("Lumi"), p("Lumo"), p("Lami")], "B": [p("Bob")]}, 2)["B"] == [p("Bob")]   # no better fit
+
+
+def _teams_of(names, fmt, lobby=12):
+    grouped = {}
+    for p in teams.group_teams_first_char_primary(
+            [{"full_name": n, "white_score": 0, "green_score": 0} for n in names], team_format=fmt, lobby_size=lobby):
+        grouped.setdefault(p["team_identifier"], set()).add(p["name"])
+    return grouped
+
+
+def test_two_teams_with_one_tag_leave_the_other_teams_alone():
+    names = ["A Mario", "A Luigi", "A Peach", "A Yoshi", "A Toad", "A Wario",
+             "B Koopa", "B Rosario", "B Daisy", "C Boo", "C Hario", "C Kamek"]
+    first = _teams_of(names, "3v3")
+    assert {"B Koopa", "B Rosario", "B Daisy"} in first.values() and {"C Boo", "C Hario", "C Kamek"} in first.values()
+    assert sorted(map(len, first.values())) == [3, 3, 3, 3]
+    for seed in range(20):
+        assert _teams_of(random.Random(seed).sample(names, 12), "3v3") == first
+
+
+def test_teams_that_share_a_first_letter_are_split_by_the_rest_of_their_tag():
+    grouped = _teams_of(["AB Mario", "AC Peach", "AB Luigi", "AC Toad", "AB Yoshi", "AC Wario",
+                         "D Koopa", "D Rosa", "D Daisy", "E Boo", "E Birdo", "E Kamek"], "3v3")
+    assert {"AB Mario", "AB Luigi", "AB Yoshi"} in grouped.values() and {"AC Peach", "AC Toad", "AC Wario"} in grouped.values()

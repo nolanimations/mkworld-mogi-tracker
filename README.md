@@ -84,10 +84,12 @@ Ported from my [old 8DX table bot fork](https://github.com/nolanimations/8DX-Wor
 Enter your team's tag in the settings, and it will turn gold in the app and on the overlay. Your tag can be wrapped
 in `**` in the copied text if you enable it in settings
 
-### Custom tags
+### Custom tags/teams
 
 Hover a team and click the pencil to give it your own tag, like `AB` instead of `A` (up to 10 characters). It's purely visual,
 it only changes the tag in the app, the OBS overlay and text output. Empty the box to go back. **New mogi** clears all custom tags
+
+Sometimes tags aren't enough to tell teams apart, (the tracker can still screw up). If a player ends up on the wrong team, you can drag their name to the right one
 
 ## OBS overlay
 

@@ -4,11 +4,14 @@ import logging
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import time
 import urllib.request
 from pathlib import Path
+
+import truststore
 
 from . import APP_NAME, __version__
 
@@ -18,6 +21,11 @@ REPO = "nolanimations/mkworld-mogi-tracker"
 ASSET = "MKWorldMogiTracker.exe"
 RELEASES = f"https://github.com/{REPO}/releases"
 _HEADERS = {"User-Agent": APP_NAME.replace(" ", ""), "Accept": "application/vnd.github+json"}
+
+
+def _open(req, timeout):
+    """Let Windows check for certs"""
+    return urllib.request.urlopen(req, timeout=timeout, context=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
 
 
 def from_repo(url) -> bool:
@@ -43,7 +51,7 @@ def latest():
         url = os.environ.get("MKW_TRACKER_RELEASES") or url     # dev: test the check from source only
     req = urllib.request.Request(url, headers=_HEADERS)
     try:
-        with urllib.request.urlopen(req, timeout=8) as r:
+        with _open(req, timeout=8) as r:
             release = json.load(r)
     except Exception as e:
         log.info("update check: %s", e)
@@ -72,7 +80,7 @@ def install(update) -> Path:
     new = exe.with_name(exe.name + ".new")
     req = urllib.request.Request(update["download"], headers={"User-Agent": _HEADERS["User-Agent"]})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r, open(new, "wb") as f:
+        with _open(req, timeout=30) as r, open(new, "wb") as f:
             if not r.geturl().startswith("https://"):      # GitHub redirects to its file storage, over https only
                 raise OSError("the download was redirected away from https")
             shutil.copyfileobj(r, f, 1 << 20)

@@ -28,7 +28,7 @@ def _release(monkeypatch, tag, assets=None):
     body = json.dumps({"tag_name": tag, "html_url": "https://github.com/Nolanimations/mkworld-mogi-tracker/releases/tag/v1.0.1",
                        "assets": assets if assets is not None else
                        [{"name": updates.ASSET, "browser_download_url": DL, "size": 3}]})
-    monkeypatch.setattr(updates.urllib.request, "urlopen", lambda req, timeout: _Response(body.encode()))
+    monkeypatch.setattr(updates.urllib.request, "urlopen", lambda req, timeout, context: _Response(body.encode()))
 
 
 def test_versions():
@@ -73,7 +73,7 @@ def test_a_release_without_the_exe_links_to_the_page(monkeypatch):
 
 
 def test_no_release_yet_or_offline_is_quiet(monkeypatch):
-    def fail(req, timeout):
+    def fail(req, timeout, context):
         raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
     monkeypatch.setattr(updates.urllib.request, "urlopen", fail)
     assert updates.latest() is None
@@ -83,7 +83,7 @@ def test_install_swaps_the_exe(monkeypatch, tmp_path):
     exe = tmp_path / updates.ASSET
     exe.write_bytes(b"old")
     monkeypatch.setattr(sys, "executable", str(exe))
-    monkeypatch.setattr(updates.urllib.request, "urlopen", lambda req, timeout: _Response(b"new"))
+    monkeypatch.setattr(updates.urllib.request, "urlopen", lambda req, timeout, context: _Response(b"new"))
     assert updates.install({"download": DL, "size": 3}) == exe
     assert exe.read_bytes() == b"new"
     assert (tmp_path / (updates.ASSET + ".old")).read_bytes() == b"old"
@@ -96,7 +96,7 @@ def test_a_broken_download_leaves_the_exe_alone(monkeypatch, tmp_path):
     exe = tmp_path / updates.ASSET
     exe.write_bytes(b"old")
     monkeypatch.setattr(sys, "executable", str(exe))
-    monkeypatch.setattr(updates.urllib.request, "urlopen", lambda req, timeout: _Response(b"ne"))
+    monkeypatch.setattr(updates.urllib.request, "urlopen", lambda req, timeout, context: _Response(b"ne"))
     with pytest.raises(OSError):
         updates.install({"download": DL, "size": 3})
     assert sorted(p.name for p in tmp_path.iterdir()) == [updates.ASSET] and exe.read_bytes() == b"old"
@@ -119,7 +119,7 @@ def test_links_outside_the_repo_are_not_followed(monkeypatch, tmp_path):
 def test_the_test_release_url_is_ignored_in_the_exe(monkeypatch):
     seen = []
 
-    def urlopen(req, timeout):
+    def urlopen(req, timeout, context):
         seen.append(req.full_url)
         raise urllib.error.URLError("offline")
     monkeypatch.setattr(updates.urllib.request, "urlopen", urlopen)
@@ -127,3 +127,11 @@ def test_the_test_release_url_is_ignored_in_the_exe(monkeypatch):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     updates.latest()
     assert seen == [f"https://api.github.com/repos/{updates.REPO}/releases/latest"]
+
+
+def test_windows_checks_the_certificates(monkeypatch):
+    used = []
+    monkeypatch.setattr(updates.urllib.request, "urlopen", lambda req, timeout, context: used.append(context))
+    updates._open(None, 1)
+    assert isinstance(used[0], updates.truststore.SSLContext)
+    assert used[0].verify_mode == updates.ssl.CERT_REQUIRED and used[0].check_hostname
