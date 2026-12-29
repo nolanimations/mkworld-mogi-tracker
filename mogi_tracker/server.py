@@ -3,7 +3,6 @@ Listens on 127.0.0.1. Pages get the scores pushed over a server-sent-event strea
 """
 import json
 import logging
-import mimetypes
 import re
 import secrets
 import threading
@@ -19,9 +18,11 @@ log = logging.getLogger(__name__)
 BUNDLED_FONTS = {"race": "RacersDelight.otf", "fallback": "MPLUS1p-ExtraBold.ttf", "score": "MPLUS1p-ExtraBold.ttf"}
 KEEPALIVE_SECONDS = 15
 PORT_TRIES = 10
-mimetypes.add_type("font/otf", ".otf")
-mimetypes.add_type("font/ttf", ".ttf")
-mimetypes.add_type("text/javascript", ".js")
+# Avoid scanning the Windows file-type registry at startup
+_TYPES = {
+    ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".txt": "text/plain",
+    ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".otf": "font/otf", ".ttf": "font/ttf",
+}
 
 
 class AlreadyRunning(Exception):
@@ -36,7 +37,7 @@ class _Server(ThreadingHTTPServer):
 FONTS_CSS = (
     '@font-face{font-family:"MKRace";src:url("/font/race");font-display:block;font-style:italic;size-adjust:128%;}\n'
     '@font-face{font-family:"MKFallback";src:url("/font/fallback");font-display:block;font-style:normal;size-adjust:116%;}\n'
-    '@font-face{font-family:"MKScore";src:url("/font/score");font-display:block;font-style:normal;}\n'
+    '@font-face{font-family:"MKScore";src:url("/font/fallback");font-display:block;font-style:normal;}\n'
 )
 
 
@@ -71,8 +72,8 @@ def _make_handler(controller, token):
                 body = path.read_bytes()
             except OSError:
                 return self._send(404, b"not found")
-            ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-            if ctype.startswith("text/") or ctype == "application/json":
+            ctype = _TYPES.get(path.suffix.lower(), "application/octet-stream")
+            if ctype.startswith("text/"):
                 ctype += "; charset=utf-8"
             self._send(200, body, ctype, cache)
 
@@ -103,8 +104,10 @@ def _make_handler(controller, token):
                 return self._send(200, tracks.mask_svg().encode("utf-8"), "image/svg+xml", cache="max-age=86400")
             if path.startswith("/track-icon/"):
                 name = path[len("/track-icon/"):]
+                if not re.fullmatch(r"[a-z0-9-]+\.jpg", name):
+                    return self._send(404, b"not found")
                 target = tracks.icons_dir() / name
-                if re.fullmatch(r"[a-z0-9-]+\.jpg", name) and target.is_file():
+                if target.is_file():
                     return self._file(target, cache="max-age=86400")
                 return self._send(404, b"not found")
             if path.startswith("/static/"):

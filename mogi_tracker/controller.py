@@ -18,6 +18,7 @@ LOW_RES = 1080  # a camera picture under this many lines: 24p tends to fail (720
 
 
 class Controller:
+    _device_list_lock = threading.Lock()
     lobby_pending = False
     resume = None
     records = None
@@ -461,13 +462,20 @@ class Controller:
         self.race_tracks, self.track_next = ({1: nxt} if fresh else {}), None
 
     def _tracks_view(self):
+        out = {"on": self.settings.get("auto_tracks", False), "error": self.track_error, "races": {}}
+        if not self.race_tracks:
+            return out
+        names = {e["track"] or e["text"] for e in self.race_tracks.values()}
+        names.update(e["from"] for e in self.race_tracks.values() if e["from"])
+        icons = tracks.icon_urls(names)
+
         def view(e):
             name = e["track"] or e["text"]
             return {"name": name, "known": bool(e["track"]), "route": e["route"], "from": e["from"],
                     "abbr": tracks.ABBR.get(e["track"]), "from_abbr": tracks.ABBR.get(e["from"]),
-                    "icon": tracks.icon_url(name), "from_icon": tracks.icon_url(e["from"]) if e["from"] else None}
-        return {"on": self.settings.get("auto_tracks", False), "error": self.track_error,
-                "races": {str(r): view(e) for r, e in sorted(self.race_tracks.items())}}
+                    "icon": icons.get(name), "from_icon": icons.get(e["from"]) if e["from"] else None}
+        out["races"] = {str(r): view(e) for r, e in sorted(self.race_tracks.items())}
+        return out
 
     def _auto_error(self, text):
         self.watch_error = text
@@ -482,7 +490,16 @@ class Controller:
             return {"ok": False, "error": f"unknown action {action}"}
         if self.busy and action in self._BLOCKED_WHILE_BUSY:   # scores are about to change manually
             return {"ok": False, "error": "busy"}
+        if action in ("cameras", "monitors"):
+            # Device discovery may block. Scores and hotkeys must stay available.
+            with self._device_list_lock:
+                out = handler(data)
+            self.changed()  # refresh camera size in the settings drawer
+            return out
         with self.lock:
+            if action == "typing":
+                handler(data)
+                return {"ok": True}  # only the hotkey needs this flag
             if action == "suggestion":
                 shown = next((s for s in self.session.suggestions if s["id"] == data.get("id")), None)
             out = handler(data) or {"ok": True}
@@ -559,6 +576,8 @@ class Controller:
         return {"ok": True, "text": text}
 
     def _tracks_text(self):
+        if not self.race_tracks:
+            return ""
         def short(name):
             return tracks.ABBR.get(name) or "".join(w[0] for w in re.sub(r"[^\w ]|_", "", name).split())[:3]
 

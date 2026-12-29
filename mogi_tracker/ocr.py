@@ -15,6 +15,7 @@ import logging
 import math
 import os
 import re
+import threading
 import time
 import unicodedata
 
@@ -26,7 +27,7 @@ from . import paths
 log = logging.getLogger(__name__)
 
 # Layout
-ROW_PITCH = 77.0          # 24p, rows repeat every 77.0 px, only the scroll phase is unknown
+ROW_PITCH = 77.0          # 24p, rows repeat every 77.0 px
 ROW_PITCH_12P = 76.955    # 12p, static
 ROW_TOP_12P = 37.0
 BOARD_TOP_MIN = 30
@@ -49,6 +50,7 @@ POINTS_TABLE_24 = [15, 12, 10, 9, 9, 8, 8, 7, 7, 6, 6, 6, 5, 5, 5, 4, 4, 4, 3, 3
 MODEL_H, MODEL_W = 48, 320
 
 _reader = None
+_reader_lock = threading.Lock()
 
 
 # Recognizer
@@ -105,7 +107,9 @@ class Reader:
 def get_reader():
     global _reader
     if _reader is None:
-        _reader = Reader(paths.resource("model"))
+        with _reader_lock:
+            if _reader is None:
+                _reader = Reader(paths.resource("model"))
     return _reader
 
 

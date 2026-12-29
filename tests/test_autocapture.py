@@ -29,23 +29,23 @@ def names(out):
     return [e for _, events in out for e in events]
 
 
-def test_racing_and_short_spikes_never_confirm():
+def test_ignore_racing_spikes():
     det, out = play([(20, RACING), (0.4, SPIKE), (5, RACING), (0.4, SPIKE), (5, RACING)])
     assert "confirm" not in names(out)
     assert det.state == IDLE
 
 
-def test_a_single_strong_edge_is_no_board():
+def test_ignore_single_edge():
     det, out = play([(2, RACING), (10, ONE_EDGE), (2, RACING)])
     assert "confirm" not in names(out)
 
 
-def test_dark_and_flat_screens_do_not_even_arm():
+def test_ignore_dark_and_flat_frames():
     det, out = play([(5, RACING), (3, DARK), (5, RACING)])
     assert out == [] and det.state == IDLE
 
 
-def test_board_confirms_after_a_second_and_keeps_frames_from_the_first_hint():
+def test_keep_frames_from_first_hint():
     det, out = play([(3, RACING), (0.4, HINT_ONLY), (6, BOARD)])
     ev = names(out)
     assert ev[:2] == ["arm", "keep"]
@@ -58,7 +58,7 @@ def test_board_confirms_after_a_second_and_keeps_frames_from_the_first_hint():
     assert det.state == READING
 
 
-def test_a_flickering_board_still_confirms_and_keeps_its_first_frames():
+def test_confirm_flickering_board():
     weak = (4.0, 5.7, 5)                  # board over a dark track for a moment: hint, but not board-like
     steps = [(2, RACING), (0.4, HINT_ONLY), (0.4, BOARD), (1.4, weak), (0.2, BOARD), (1.0, weak), (2, BOARD)]
     det, out = play(steps)
@@ -66,18 +66,18 @@ def test_a_flickering_board_still_confirms_and_keeps_its_first_frames():
     assert names(out)[:2] == ["arm", "keep"]
 
 
-def test_a_board_over_a_bright_track_arms_on_its_rows():
+def test_detect_rows_on_bright_track():
     det, out = play([(2, RACING), (1, (2.4, 3.7, 4))])
     assert names(out)[:1] == ["arm"]
 
 
-def test_a_hint_that_is_no_board_is_dropped():
+def test_drop_false_hint():
     det, out = play([(2, RACING), (4, HINT_ONLY), (2, RACING)])
     assert "drop" in names(out) and "confirm" not in names(out)
     assert det.state == IDLE
 
 
-def test_one_read_per_board_then_waits_for_it_to_go():
+def test_one_read_per_board():
     det = Detector()
     det, out = play([(1, RACING), (2, BOARD)], det)
     assert names(out).count("confirm") == 1
@@ -91,7 +91,7 @@ def test_one_read_per_board_then_waits_for_it_to_go():
     assert "confirm" in names(out)
 
 
-def test_board_gone_before_a_read_still_ends_the_read():
+def test_stop_read_when_board_disappears():
     det, out = play([(1, RACING), (1.4, BOARD), (3, RACING)])
     assert "confirm" in names(out) and names(out)[-1] == "gone"
 
@@ -117,7 +117,7 @@ def _board_image(w=1920, h=1080, pitch=77.0, phase=20.0):
     return img
 
 
-def test_board_signal_tells_rows_from_noise_and_black():
+def test_board_signal_rejects_noise():
     assert autocapture._looks(ocr.board_signal(_board_image()), autocapture.BOARD)
     noise = (np.random.default_rng(1).random((1080, 1920, 3)) * 255).astype(np.uint8)
     assert not autocapture._hint(ocr.board_signal(noise))
@@ -127,11 +127,11 @@ def test_board_signal_tells_rows_from_noise_and_black():
     assert ocr.board_signal(few)[2] <= 4
 
 
-def test_board_signal_works_at_other_resolutions():
+def test_board_signal_scales():
     assert autocapture._looks(ocr.board_signal(_board_image(2560, 1440)), autocapture.BOARD)
 
 
-def test_board_signal_on_the_grabbed_right_part_matches_the_full_frame():
+def test_cropped_signal_matches_full_frame():
     for w, h in ((1920, 1080), (3840, 2160)):
         img = _board_image(w, h)
         part = img[:, int(autocapture.KEEP_FROM_X * w / 1920):]
@@ -141,7 +141,7 @@ def test_board_signal_on_the_grabbed_right_part_matches_the_full_frame():
         assert kept.shape == (1080, 1920 - autocapture.KEEP_FROM_X, 3)
 
 
-def test_same_reads_compares_final_totals():
+def test_compare_final_totals():
     a = [{"name": "Alpha", "total": 10, "gain": 5}, {"name": "Beta", "total": 20, "gain": 0}]
     b = [{"name": "Beta", "total": 20, "gain": 0}, {"name": "Alpha", "total": 15, "gain": 0}]
     assert same_reads(a, b)
@@ -152,7 +152,7 @@ def test_same_reads_compares_final_totals():
     assert same_reads(b, flipped)
 
 
-def test_same_board_is_not_captured_twice():
+def test_skip_duplicate_board():
     s = Session(12, "FFA")
     board = [{"full_name": f"P{i}", "white_score": 12 - i, "green_score": 0} for i in range(12)]
     assert not s.same_board(board)
@@ -172,7 +172,7 @@ def _fake_ranks(monkeypatch, texts):
     monkeypatch.setattr(ocr, "get_reader", lambda: Reader())
 
 
-def test_ranks_in_order_tells_a_board_from_other_rows(monkeypatch):
+def test_validate_rank_order(monkeypatch):
     img = np.zeros((1080, 1920, 3), np.uint8)
     for texts, board in ((["12", "13", "14", "15", "16"], True),
                          (["1", "2", "2", "4", "5"], True),
@@ -187,7 +187,7 @@ def test_ranks_in_order_tells_a_board_from_other_rows(monkeypatch):
         assert ocr.ranks_in_order(img) is board, texts
 
 
-def test_24p_read_skips_frames_without_plus_points(monkeypatch):
+def test_24p_skip_frames_without_gains(monkeypatch):
     def row(rank, name, total, gain):
         return {"rank": rank, "name": name, "total": total, "gain": gain, "conf": 0.9, "top": rank * 77, "ti": rank}
     scroll = [row(r, f"P{r}", 0, ocr.POINTS_TABLE_24[r - 1]) for r in range(1, 25)]
@@ -202,7 +202,7 @@ def test_24p_read_skips_frames_without_plus_points(monkeypatch):
 
 
 @pytest.mark.parametrize("gain, reads, rows", [("", 1, 0), ("+12", 2, 12), ("12", 2, 12)])
-def test_24p_frame_without_plus_points_is_only_read_for_those(monkeypatch, gain, reads, rows):
+def test_24p_check_gains_first(monkeypatch, gain, reads, rows):
     calls = []
 
     class Reader:
@@ -218,7 +218,7 @@ def test_24p_frame_without_plus_points_is_only_read_for_those(monkeypatch, gain,
     assert len(ocr.read_frame(frame, 24)) == 12 and len(calls) == 2        # manual capture reads everything
 
 
-def test_24p_read_with_a_misread_total_is_a_miss_not_wrong_scores(monkeypatch):
+def test_24p_reject_misread_total(monkeypatch):
     def row(rank, total):
         return {"rank": rank, "name": f"P{rank}", "total": total, "gain": ocr.POINTS_TABLE_24[rank - 1], "conf": 0.9,
                 "top": rank * 77, "ti": rank}
@@ -237,7 +237,7 @@ def test_24p_read_with_a_misread_total_is_a_miss_not_wrong_scores(monkeypatch):
     assert sum(p["white_score"] + p["green_score"] for p in out["players"]) == 24 * 30 + 144
 
 
-def test_24p_board_with_a_rejoined_player_is_fine(monkeypatch):
+def test_24p_accept_rejoin(monkeypatch):
     rows = [{"rank": r, "name": f"P{r}", "total": 0 if r == 14 else 40, "gain": ocr.POINTS_TABLE_24[r - 1],
              "conf": 0.9, "top": r * 77, "ti": r} for r in range(1, 25)]
     monkeypatch.setattr(ocr, "read_frame", lambda img, lobby, **kw: rows)
@@ -246,7 +246,7 @@ def test_24p_board_with_a_rejoined_player_is_fine(monkeypatch):
     assert "missed" not in job.run()
 
 
-def test_24p_frames_where_points_are_being_added_are_left_out(monkeypatch):
+def test_24p_skip_score_animation(monkeypatch):
     def row(rank, name, total, gain):
         return {"rank": rank, "name": name, "total": total, "gain": gain, "conf": 0.9, "top": rank * 77, "ti": rank}
     scroll = [row(r, f"P{r}", 10, ocr.POINTS_TABLE_24[r - 1]) for r in range(1, 25)]
@@ -260,7 +260,7 @@ def test_24p_frames_where_points_are_being_added_are_left_out(monkeypatch):
     assert {p["full_name"] for p in out["players"]} == {f"P{r}" for r in range(1, 25)}
 
 
-def test_24p_own_row_pinned_at_the_bottom_is_no_tie(monkeypatch):
+def test_24p_ignore_pinned_duplicate(monkeypatch):
     def row(rank, top):
         return {"rank": rank, "name": f"P{rank}", "total": 20, "gain": ocr.POINTS_TABLE_24[rank - 1], "conf": 0.9,
                 "top": top, "ti": top}
@@ -275,7 +275,7 @@ def test_24p_own_row_pinned_at_the_bottom_is_no_tie(monkeypatch):
     assert "missed" not in out and len(out["players"]) == 24
 
 
-def test_12p_board_with_11_players_is_taken(monkeypatch):
+def test_12p_accept_11_players(monkeypatch):
     rows = [{"rank": k + 1, "name": f"P{k}", "total": 30 - k, "gain": 0, "conf": 0.9, "top": 37 + 77 * k, "ti": k}
             for k in range(11)]
     monkeypatch.setattr(ocr, "read_frame", lambda img, lobby, gains=False, team=None: rows)
@@ -286,7 +286,7 @@ def test_12p_board_with_11_players_is_taken(monkeypatch):
     assert "missed" not in out and len(out["players"]) == 11 and out["tidy"]
 
 
-def test_24p_team_board_drops_reads_from_before_it_was_recognised(monkeypatch):
+def test_24p_drop_reads_before_team_mode(monkeypatch):
     def row(rank, total):
         return {"rank": rank, "name": f"P{rank}", "total": total, "gain": ocr.POINTS_TABLE_24[rank - 1], "conf": 0.9,
                 "top": rank * 77, "ti": rank}
@@ -308,7 +308,7 @@ def test_24p_team_board_drops_reads_from_before_it_was_recognised(monkeypatch):
     assert sum(p["white_score"] + p["green_score"] for p in out["players"]) == 24 * 30 + 144
 
 
-def test_cancel_ends_the_read_going_on(monkeypatch):
+def test_cancel_active_read(monkeypatch):
     monkeypatch.setattr(ocr, "read_frame", lambda img, lobby, gains=False, team=None: [])
     watcher = autocapture.Watcher("screen", 0, lambda: 12, lambda: True, lambda outcome: None, lambda text: None)
     job = autocapture._Read12()

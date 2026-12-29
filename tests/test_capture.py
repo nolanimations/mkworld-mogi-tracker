@@ -48,11 +48,11 @@ def devices(monkeypatch):
     capture.release()
 
 
-def test_other_lists_every_camera_but_obs_and_tells_duplicates_apart():
+def test_filter_obs_and_label_duplicates():
     assert capture.cameras() == ["Webcam", "AVerMedia HD Capture GC573 1", "Elgato HD60 X", "Elgato HD60 X (2)"]
 
 
-def test_a_camera_is_found_by_name_also_when_the_order_changed(monkeypatch):
+def test_camera_lookup_by_name(monkeypatch):
     assert capture.check_camera("camera", "Elgato HD60 X (2)") == (1920, 1080)
     assert FakeCamera.made == [4]
     capture.release()
@@ -63,39 +63,39 @@ def test_a_camera_is_found_by_name_also_when_the_order_changed(monkeypatch):
     assert FakeCamera.made[-1] == 2
 
 
-def test_busy_capture_card_says_why():
+def test_busy_card_error():
     FakeCamera.opened = [0, 2]
     with pytest.raises(capture.CaptureError, match="could not be opened. Is something else using it.*use Virtual Camera instead"):
         capture.check_camera("camera", "AVerMedia HD Capture GC573 1")
 
 
-def test_capture_card_that_opens_but_gives_nothing():
+def test_empty_card_feed():
     FakeCamera.frames[1] = False
     with pytest.raises(capture.CaptureError, match="gave nothing. Is something else using it"):
         list(capture.stream("camera", 1, 1, "AVerMedia HD Capture GC573 1"))
     assert FakeCamera.made == [1, 1]                  # try again
 
 
-def test_unplugged_or_not_picked_yet():
+def test_missing_camera_error():
     with pytest.raises(capture.CaptureError, match="doesn't seem to be connected"):
         capture.check_camera("camera", "Razer Ripsaw")
     with pytest.raises(capture.CaptureError, match=r"Pick a camera first \(Settings > Capture From > Other\)"):
         capture.check_camera("camera", "")
 
 
-def test_obs_keeps_its_own_messages():
+def test_obs_error_messages():
     FakeCamera.opened = []
     with pytest.raises(capture.CaptureError, match="OBS Virtual Camera could not be opened. Press Start Virtual Camera"):
         capture.check_camera("obs", "")
 
 
-def test_picture_that_isnt_16_by_9():
+def test_reject_wrong_aspect_ratio():
     FakeCamera.size[1] = (1280, 1024)
     with pytest.raises(capture.CaptureError, match="1280×1024, which is not 16:9. Set it to 1920×1080, or use OBS Virtual Camera instead"):
         capture.check_camera("camera", "AVerMedia HD Capture GC573 1")
 
 
-def test_frames_from_the_card_and_the_feed():
+def test_card_and_feed_frames():
     frames = list(capture.stream("camera", 2, 1, "AVerMedia HD Capture GC573 1"))
     assert [f.size for f in frames] == [(1920, 1080)] * 2 and capture.camera_size() == (1920, 1080)
     feed = capture.Feed("camera", 1, "Elgato HD60 X")
@@ -119,7 +119,7 @@ def make_controller(monkeypatch, checks):
 
 @pytest.mark.parametrize("size, tone, text", [((1920, 1080), "good", "works (1920×1080)"),
                                               ((1280, 720), "bad", "sends 1280×720. Fine for 12p, but 24p will probably fail")])
-def test_picking_a_camera_checks_it(monkeypatch, size, tone, text):
+def test_check_selected_camera(monkeypatch, size, tone, text):
     FakeCamera.size[1] = size
     checks = []
     c = make_controller(monkeypatch, checks)
@@ -129,7 +129,7 @@ def test_picking_a_camera_checks_it(monkeypatch, size, tone, text):
     assert len(checks) == 1                            # nothing about the camera changed
 
 
-def test_a_busy_card_is_told_when_picked(monkeypatch):
+def test_busy_camera_selection(monkeypatch):
     FakeCamera.opened = []
     checks = []
     c = make_controller(monkeypatch, checks)
@@ -137,7 +137,7 @@ def test_a_busy_card_is_told_when_picked(monkeypatch):
     assert c.message["tone"] == "bad" and "Is something else using it" in c.message["text"]
 
 
-def test_auto_capture_watches_the_picked_camera(monkeypatch):
+def test_watch_selected_camera(monkeypatch):
     made = []
     monkeypatch.setattr(controller.autocapture, "Watcher", lambda *a, camera="": made.append((a[:2], camera)) or
                         type("W", (), {"start": lambda self: self, "stop": lambda self: None})())
@@ -147,7 +147,7 @@ def test_auto_capture_watches_the_picked_camera(monkeypatch):
     assert made == [(("camera", 1), "Elgato HD60 X"), (("camera", 1), "Webcam")]
 
 
-def test_closing_the_camera_waits_for_a_read_that_is_still_going():
+def test_close_waits_for_read():
     capture.check_camera("camera", "Webcam")
     reading, done = threading.Event(), threading.Event()
 
@@ -167,7 +167,7 @@ def test_closing_the_camera_waits_for_a_read_that_is_still_going():
     assert not closer.is_alive() and capture.camera_size() is None
 
 
-def test_a_stopped_watcher_does_not_open_the_camera_again():
+def test_stop_prevents_camera_reopen():
     stopped = threading.Event()
     feed = capture.Feed("camera", 1, "Webcam", stopped=stopped.is_set)
     assert feed.grab() is not None

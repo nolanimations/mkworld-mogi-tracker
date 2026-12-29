@@ -30,7 +30,7 @@ def totals_by_tag(session):
     return {r["tag"]: r["total"] for r in session.standings()}
 
 
-def test_capture_groups_players_into_teams(s):
+def test_capture_groups_teams(s):
     t = race({}, names_12p())
     s.apply_capture(board(t))
     assert totals_by_tag(s) == {"A": 27, "B": 19, "C": 15, "D": 11, "E": 7, "F": 3}
@@ -39,7 +39,7 @@ def test_capture_groups_players_into_teams(s):
     assert s.suggestions == []
 
 
-def test_gain_trend_and_gap_after_second_capture(s):
+def test_gain_trend_and_gap(s):
     t1 = race({}, names_12p())
     s.apply_capture(board(t1))
     assert s.standings()[0]["gain"] is None
@@ -51,7 +51,7 @@ def test_gain_trend_and_gap_after_second_capture(s):
     assert s.race_info()["number"] == 2
 
 
-def test_points_missing_is_reported(s):
+def test_report_missing_points(s):
     t = race({}, names_12p())
     t["F two"] = 0
     s.apply_capture(board(t))
@@ -69,7 +69,7 @@ def test_bank_all_and_undo(s):
     assert s.undo() is None
 
 
-def test_bank_all_then_new_room_adds_up(s):
+def test_bank_across_rooms(s):
     t = race({}, names_12p())
     s.apply_capture(board(t))
     s.bank_all()
@@ -79,7 +79,7 @@ def test_bank_all_then_new_room_adds_up(s):
     assert s.race_info()["number"] == 2
 
 
-def test_adjust_by_first_character(s):
+def test_adjust_by_initial(s):
     s.apply_capture(board(race({}, names_12p())))
     assert s.adjust("b", 10) == {"ok": True, "tag": "B", "points": 10}
     assert totals_by_tag(s)["B"] == 29
@@ -87,7 +87,7 @@ def test_adjust_by_first_character(s):
     assert totals_by_tag(s)["B"] == 19
 
 
-def test_adjust_needs_full_tag_when_first_character_is_shared():
+def test_adjust_ambiguous_initial():
     s = Session(24, "4v4")
     s.bank = {"AB": 10, "AC": 20, "X": 5}
     s.display = {"AB": "Ab", "AC": "AC", "X": "X"}
@@ -97,20 +97,20 @@ def test_adjust_needs_full_tag_when_first_character_is_shared():
     assert s.adjust("x", 1)["ok"]
 
 
-def test_exact_tag_wins_over_longer_tags():
+def test_prefer_exact_tag():
     s = Session(24, "4v4")
     s.bank = {"A": 10, "AB": 20}
     assert s.adjust("A", 5)["ok"] and s.bank["A"] == 15
 
 
-def test_adjust_unknown_tag_needs_confirmation(s):
+def test_confirm_unknown_tag(s):
     r = s.adjust("Zed", 7)
     assert r == {"ok": False, "reason": "unknown", "tag": "Zed"}
     assert s.adjust("Zed", 7, create=True)["ok"]
     assert totals_by_tag(s) == {"Zed": 7}
 
 
-def test_lookalike_letters_are_one_team():
+def test_merge_lookalike_tags():
     assert team_key("l0") == team_key("IO")
 
 
@@ -122,7 +122,7 @@ def test_clipboard_text(s):
     assert s.clipboard_text(my_tag="c", mark_mine=False).startswith("A 27 | B 19 | C 15")
 
 
-def test_clipboard_final_race_is_at_zero(s):
+def test_clipboard_final_race(s):
     t = {}
     for _ in range(12):
         t = race(t, names_12p())
@@ -132,14 +132,14 @@ def test_clipboard_final_race_is_at_zero(s):
     assert Session().clipboard_text() == ""
 
 
-def test_clipboard_keeps_full_tag_when_first_character_collides():
+def test_clipboard_ambiguous_initials():
     s = Session(24, "4v4")
     s.bank = {"AB": 30, "AC": 20, "X1": 10, "Q": 5}
     s.display = {"AB": "Ab", "AC": "AC", "X1": "X1", "Q": "Queen"}
     assert s.clipboard_text() == "AB 30 | AC 20 | X 10 | Q 5 | @11"
 
 
-def test_rejoin_at_zero_is_offered_once(s):
+def test_prompt_once_for_zero_rejoin(s):
     t1 = race(race({}, names_12p()), names_12p())
     s.apply_capture(board(t1))
     before = totals_by_tag(s)["A"]
@@ -157,7 +157,7 @@ def test_rejoin_at_zero_is_offered_once(s):
     assert s.suggestions == []
 
 
-def test_suggestion_can_be_dismissed_and_undone(s):
+def test_undo_dismissed_suggestion(s):
     t1 = race({}, names_12p())
     s.apply_capture(board(t1))
     t2 = dict(t1)
@@ -172,7 +172,7 @@ def test_suggestion_can_be_dismissed_and_undone(s):
     assert s.suggestions == []
 
 
-def test_new_room_without_banking_is_one_suggestion(s):
+def test_single_reopen_prompt(s):
     t1 = race(race({}, names_12p()), names_12p())
     s.apply_capture(board(t1))
     old = totals_by_tag(s)
@@ -194,7 +194,7 @@ def eleven_player_race(totals, absent, keep_row):
 
 
 @pytest.mark.parametrize("keep_row", [True, False])
-def test_eleven_player_race_offers_the_correction(s, keep_row):
+def test_offer_11p_correction(s, keep_row):
     t1 = race({}, names_12p())
     s.apply_capture(board(t1))
     t2, present = eleven_player_race(t1, "C two", keep_row)
@@ -209,7 +209,7 @@ def test_eleven_player_race_offers_the_correction(s, keep_row):
     assert s.bank["A"] == 5 and s.bank["C"] == (2 if keep_row else 2 + t1["C two"])
 
 
-def test_second_eleven_player_race_in_a_row(s):
+def test_consecutive_11p_races(s):
     t1 = race({}, names_12p())
     s.apply_capture(board(t1))
     t2, _ = eleven_player_race(t1, "C two", keep_row=False)
@@ -223,14 +223,14 @@ def test_second_eleven_player_race_in_a_row(s):
     assert s.race_info()["delta"] == 0 and s.race_info()["number"] == 3
 
 
-def test_full_race_is_never_mistaken_for_eleven_players(s):
+def test_no_11p_prompt_for_full_room(s):
     t1 = race({}, names_12p())
     s.apply_capture(board(t1))
     s.apply_capture(board(race(t1, names_12p())))
     assert s.suggestions == []
 
 
-def test_skipped_capture_gives_no_correction(s):
+def test_no_correction_after_skipped_race(s):
     t1 = race({}, names_12p())
     s.apply_capture(board(t1))
     t2, _ = eleven_player_race(t1, "C two", keep_row=True)
@@ -239,7 +239,7 @@ def test_skipped_capture_gives_no_correction(s):
     assert s.suggestions == []
 
 
-def test_hole_in_the_board_is_a_misread_not_a_disconnect(s):
+def test_board_gap_is_not_a_dc(s):
     t1 = race({}, names_12p())
     s.apply_capture(board(t1))
     t2 = race(t1, names_12p())
@@ -248,7 +248,7 @@ def test_hole_in_the_board_is_a_misread_not_a_disconnect(s):
     assert s.suggestions == []
 
 
-def test_partial_24p_read_suggests_nothing():
+def test_no_prompt_for_partial_24p():
     s = Session(24, "4v4")
     names = [f"{t} p{i}" for t in "ABCDEF" for i in range(4)]
     t1 = {n: 5 + i for i, n in enumerate(names)}
@@ -258,7 +258,7 @@ def test_partial_24p_read_suggests_nothing():
     assert s.suggestions == []
 
 
-def test_same_name_twice_is_left_alone(s):
+def test_duplicate_names(s):
     names = names_12p()
     t1 = [(n, 20) for n in names[:10]] + [("m", 30), ("m", 4)]
     as_board = lambda rows: [{"full_name": n, "white_score": t, "green_score": 0} for n, t in rows]
@@ -268,7 +268,7 @@ def test_same_name_twice_is_left_alone(s):
     assert s.suggestions == []
 
 
-def test_slightly_different_reading_of_a_name_is_the_same_player(s):
+def test_match_misread_name(s):
     t1 = race({}, names_12p())
     s.apply_capture(board(t1))
     t2 = race(t1, names_12p())
@@ -277,7 +277,7 @@ def test_slightly_different_reading_of_a_name_is_the_same_player(s):
     assert s.suggestions == []
 
 
-def test_format_change_regroups_without_new_capture():
+def test_regroup_on_format_change():
     s = Session(12, "2v2")
     names = [f"{t}{u} x{i}" for t in "AB" for u in "12" for i in range(3)]
     s.apply_capture(board({n: 10 for n in names}))
@@ -287,13 +287,13 @@ def test_format_change_regroups_without_new_capture():
     assert sorted(r["total"] for r in s.standings()) == [60, 60]
 
 
-def test_my_tag_marks_the_row(s):
+def test_highlight_my_tag(s):
     s.apply_capture(board(race({}, names_12p())))
     assert [r["tag"] for r in s.standings(my_tag="d") if r["mine"]] == ["D"]
     assert not any(r["mine"] for r in s.standings(my_tag=""))
 
 
-def test_reset_can_be_undone(s):
+def test_undo_reset(s):
     s.apply_capture(board(race({}, names_12p())))
     s.reset()
     assert s.standings() == []
@@ -301,14 +301,14 @@ def test_reset_can_be_undone(s):
     assert len(s.standings()) == 6
 
 
-def test_short_labels_follow_the_clipboard_rule():
+def test_short_labels_match_clipboard():
     s = Session(24, "4v4")
     s.bank = {"AB": 30, "AC": 20, "X1": 10, "Q": 5}
     s.display = {"AB": "Ab", "AC": "AC", "X1": "X1", "Q": "Queen"}
     assert [r["short"] for r in s.standings()] == ["AB", "AC", "X", "Q"]
 
 
-def test_greek_tags_keep_their_own_letter():
+def test_preserve_greek_tags():
     from mogi_tracker.session_classic import label_of, team_key
     from mogi_tracker.teams import upper_latin
     assert label_of("μ") == "μ" and team_key("μ") == "μ"       # the capital of μ is M, could be confusing
@@ -333,7 +333,7 @@ def _board(totals):
     return [{"full_name": n, "white_score": t, "green_score": 0} for n, t in totals.items()]
 
 
-def test_11_player_race_is_spotted_even_with_a_misread_name():
+def test_11p_with_misread_name():
     s = Session(12, "6v6")
     s.apply_capture(_board(RACE10))
     misread = {("VSPa2" if n == "V$ Paz" else "SX☆ORBES" if n == "SX☆XORBEAS" else n): t for n, t in RACE11.items()}

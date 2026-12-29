@@ -8,6 +8,7 @@ import collections
 import difflib
 import logging
 import math
+import os
 import re
 import threading
 import time
@@ -160,6 +161,7 @@ def _norm(s):
 
 
 _SPELLINGS = list({_norm(n): name for name in NAMES for n in (name,) + track_names.LOCAL.get(name, ())}.items())
+_EXACT = dict(_SPELLINGS)
 # one matcher per spelling
 _MATCHERS = [(difflib.SequenceMatcher(None, "", n), n, name) for n, name in _SPELLINGS]
 _match_lock = threading.Lock()
@@ -169,6 +171,8 @@ def match(text):
     t = _norm(text)
     if not t:
         return None, 0.0
+    if t in _EXACT:
+        return _EXACT[t], 1.0
     with _match_lock:
         for m, _, _ in _MATCHERS:
             m.set_seq1(t)
@@ -223,23 +227,26 @@ def find_label(img):
     """(x, y, w, h, black) of the track name label or None"""
     x0 = img.shape[1] * 40 // 100
     area = img[60:, x0:]
-    darkest = area.max(axis=2)
+    blue, green, red = cv2.split(area)
+    darkest = cv2.max(cv2.max(blue, green), red)
     for black in BLACK + (STRICT_BLACK,):
         dark = (darkest < black).astype(np.uint8)
         if black != STRICT_BLACK:
             dark = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((9, 15), np.uint8))
         else:
             dark = cv2.morphologyEx(dark, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-        n, lab, st, _ = cv2.connectedComponentsWithStats(dark)
+        _, lab, st, _ = cv2.connectedComponentsWithStats(dark)
+        widths, heights = st[1:, 2], st[1:, 3]
+        fits = ((heights >= LABEL_H[0]) & (heights <= LABEL_H[1]) &
+                (widths >= LABEL_W[0]) & (widths <= LABEL_W[1]))
         best = None
-        for k in range(1, n):
+        for k in np.flatnonzero(fits) + 1:
             x, y, w, h, _ = st[k]
-            if not (LABEL_H[0] <= h <= LABEL_H[1] and LABEL_W[0] <= w <= LABEL_W[1]):
-                continue
             solid = _solid(lab[y:y + h, x:x + w] == k)
             if solid.mean() < SOLID:
                 continue
-            text = ((area[y:y + h, x:x + w].min(axis=2) > 150) & solid).sum() / solid.sum()
+            bright = cv2.inRange(area[y:y + h, x:x + w], (151,) * 3, (255,) * 3)
+            text = ((bright != 0) & solid).sum() / solid.sum()
             if BRIGHT[0] < text < BRIGHT[1] and (best is None or w * h > best[2] * best[3]):
                 best = (x + x0, y + 60, w, h, black)
         if best:
@@ -331,7 +338,7 @@ def read_loading(img):
 # vote card
 def _yellow(img):
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-    return (hsv[..., 0] >= 20) & (hsv[..., 0] <= 34) & (hsv[..., 1] > 100) & (hsv[..., 2] > 170)   # paler in clips
+    return cv2.inRange(hsv, (20, 101, 171), (34, 255, 255)) != 0   # paler in clips
 
 
 CARD = (230, 148)
@@ -354,8 +361,10 @@ def highlighted_cards(img):
     small = cv2.resize(img, (960, 540), interpolation=cv2.INTER_AREA)
     # the cc badge breaks the frame at a corner (in a blurry picture all the way through): close small gaps
     yellow = cv2.morphologyEx(_yellow(small).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
-    n, _, st, _ = cv2.connectedComponentsWithStats(yellow)
-    boxes = [(2 * x, 2 * y, 2 * w, 2 * h) for x, y, w, h, filled in st[1:] if filled < 0.45 * w * h]
+    _, _, st, _ = cv2.connectedComponentsWithStats(yellow)
+    components = st[1:]
+    hollow = components[:, 4] < 0.45 * components[:, 2] * components[:, 3]
+    boxes = [(2 * x, 2 * y, 2 * w, 2 * h) for x, y, w, h, _ in components[hollow]]
     return [b for b in boxes if _on_grid(b)]
 
 
@@ -646,6 +655,32 @@ def tidy_icons():
             log.warning("could not tidy %s: %s", path.name, e)
 
 
+def _icon_url(filename, mtime):
+    return f"/track-icon/{filename}?{int(mtime)}"
+
+
 def icon_url(name):
     path = icon_path(name)
-    return f"/track-icon/{path.name}?{int(path.stat().st_mtime)}" if path.exists() else None
+    return _icon_url(path.name, path.stat().st_mtime) if path.exists() else None
+
+
+def icon_urls(names):
+    filenames = {name: f"{slug(name)}.jpg" for name in names}
+    if not filenames:
+        return {}
+    wanted = set(filenames.values())
+    urls = {}
+    try:
+        with os.scandir(icons_dir()) as entries:
+            for entry in entries:
+                filename = os.path.normcase(entry.name)
+                if filename in wanted:
+                    try:
+                        urls[filename] = _icon_url(filename, entry.stat().st_mtime)
+                    except OSError:
+                        continue  # removed while scanning
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        log.warning("could not list track icons", exc_info=True)
+    return {name: urls.get(filename) for name, filename in filenames.items()}

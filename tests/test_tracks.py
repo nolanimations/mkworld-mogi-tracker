@@ -1,4 +1,7 @@
+import os
 import time
+from contextlib import nullcontext
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -12,20 +15,20 @@ from mogi_tracker.session import Session
 @pytest.mark.parametrize("read, name", [("sNEs VanilIa Lake1", "SNES Vanilla Lake 1"), ("Cheep Cheep FaIIs", "Cheep Cheep Falls"),
                                         ("Great? Block Ruins", "Great ? Block Ruins"), ("sNE Ghost aIley1", "SNES Ghost Valley 1"),
                                         ("Boo Cinema", "Boo Cinema")])
-def test_misread_names_still_match_their_track(read, name):
+def test_match_misread_names(read, name):
     got, similarity = tracks.match(read)
     assert got == name and similarity >= tracks.MATCH
 
 
-def test_a_name_that_isnt_a_track_doesnt_match():
+def test_reject_unknown_name():
     assert tracks.match("Lakitu Lagoon")[1] < tracks.MATCH
 
 
-def test_every_track_has_its_abbreviation():
+def test_unique_abbreviations():
     assert set(tracks.ABBR) == set(tracks.NAMES) and len(set(tracks.ABBR.values())) == len(tracks.ABBR)
 
 
-def test_the_route_table_has_every_route_and_only_main_courses():
+def test_main_course_routes():
     assert sum(map(len, tracks.SOURCES.values())) == 202
     assert set(tracks.SOURCES) == set(tracks.POS)
     assert all(src in tracks.POS for srcs in tracks.SOURCES.values() for src in srcs)
@@ -41,7 +44,7 @@ def tip_for(dest, src, side=-1, k=90, stretch=1.0):
 
 
 @pytest.mark.parametrize("stretch", [0.85, 1.0, 1.2])     # camera zoom variation
-def test_every_route_start_is_found_from_where_the_camera_puts_it(monkeypatch, stretch):
+def test_route_start_from_map(monkeypatch, stretch):
     monkeypatch.setattr(tracks, "SEEN_TIPS", {})
     for dest, srcs in tracks.SOURCES.items():
         for src in srcs:
@@ -49,17 +52,17 @@ def test_every_route_start_is_found_from_where_the_camera_puts_it(monkeypatch, s
                 assert tracks.route_start(dest, tip_for(dest, src, side, k, stretch), side)[0] == src, (src, dest)
 
 
-def test_routes_seen_in_recordings_are_found_where_their_label_was():
+def test_recorded_route_positions():
     for (src, dest), (x, y, side) in tracks.SEEN_TIPS.items():
         assert tracks.route_start(dest, (x + 3, y - 4), side)[0] == src
 
 
-def test_a_start_in_no_route_direction_is_left_unknown(monkeypatch):
+def test_reject_unknown_direction(monkeypatch):
     monkeypatch.setattr(tracks, "SEEN_TIPS", {})
     assert tracks.route_start("Boo Cinema", tracks.CENTER - (300, 0) + (0, 90), -1)[0] is None
 
 
-def test_a_route_seen_before_wins_over_the_estimate(monkeypatch):
+def test_prefer_recorded_route(monkeypatch):
     tip = tip_for("Peach Stadium", "Moo Moo Meadows")
     assert tracks.route_start("Peach Stadium", tip, -1)[0] == "Moo Moo Meadows"
     monkeypatch.setitem(tracks.SEEN_TIPS, ("Mario Circuit", "Peach Stadium"), (*tip, -1))
@@ -78,7 +81,7 @@ def label_frame(x, y, w, pointer):
     return img
 
 
-def test_the_label_and_which_way_it_points_are_found():
+def test_label_pointer_direction():
     down = label_frame(1400, 357, 220, 1)
     box = tracks.find_label(down)
     assert box and abs(box[0] - 1400) <= 2 and abs(box[1] - 357) <= 2
@@ -88,7 +91,7 @@ def test_the_label_and_which_way_it_points_are_found():
     assert tracks.pointer(up, tracks.find_label(up))[0] == -1
 
 
-def test_a_short_label_full_of_dense_text_is_found():
+def test_short_dense_label():
     img = label_frame(1500, 357, 84, 1)                 # three Chinese characters: narrower than any English name
     img[357:395, 1500:1585] = 0
     for k in range(3):                                 # bold, boxy glyphs leave big holes in the dark label
@@ -100,7 +103,7 @@ def test_a_short_label_full_of_dense_text_is_found():
     assert box and abs(box[0] - 1500) <= 2 and tracks.pointer(img, box)[0] == 1
 
 
-def test_a_label_with_thin_grey_text_is_found():
+def test_thin_grey_label():
     img = label_frame(1400, 357, 220, 1)
     img[357:395, 1400:1621] = 0
     for k in range(9):                                 # thin, slightly dim strokes (Thai at this size)
@@ -110,7 +113,7 @@ def test_a_label_with_thin_grey_text_is_found():
     assert box and abs(box[0] - 1400) <= 2 and tracks.pointer(img, box)[0] == 1
 
 
-def test_a_label_on_a_map_darkened_to_near_black_is_found():
+def test_label_on_dark_map():
     img = label_frame(1400, 357, 220, 1)
     rng = np.random.default_rng(0)
     ground = rng.integers(8, 26, (685, 760, 1), dtype=np.uint8)      # darkened footage
@@ -127,7 +130,7 @@ def test_a_label_on_a_map_darkened_to_near_black_is_found():
     assert side == 1 and abs(tip_x - 1510) <= 2
 
 
-def test_a_label_on_a_plain_frame_is_not_found():
+def test_no_label_on_plain_frame():
     assert tracks.find_label(np.full((1080, 1920, 3), 90, np.uint8)) is None
 
 
@@ -138,20 +141,20 @@ def reads_as(monkeypatch):
     return set_text
 
 
-def test_a_lap_screen_has_no_start(reads_as):
+def test_lap_has_no_start(reads_as):
     reads_as("Boo Cinema")
     seen = tracks.read_loading(label_frame(1419, 357, 180, 1))
     assert {k: seen[k] for k in ("track", "text", "route", "from")} == \
         {"track": "Boo Cinema", "text": "Boo Cinema", "route": False, "from": None}
 
 
-def test_a_route_screen_gets_its_start(reads_as):
+def test_detect_route_start(reads_as):
     reads_as("Boo Cinema")
     seen = tracks.read_loading(label_frame(1556, 687, 182, -1))
     assert seen["route"] and seen["from"] == "Acorn Heights"
 
 
-def test_without_the_scoreboard_the_map_is_centred_on_the_screen(reads_as):
+def test_center_map_without_scoreboard(reads_as):
     reads_as("Boo Cinema")
     lap = tracks.read_loading(label_frame(1419 - tracks.WIDE_SHIFT, 357, 180, 1))
     assert not lap["route"]
@@ -159,7 +162,7 @@ def test_without_the_scoreboard_the_map_is_centred_on_the_screen(reads_as):
     assert route["route"] and route["from"] == "Acorn Heights"
 
 
-def test_a_new_track_keeps_what_was_read(reads_as):
+def test_preserve_unknown_track_text(reads_as):
     reads_as("Lakitu Lagoon")
     seen = tracks.read_loading(label_frame(1419, 357, 180, 1))
     assert seen["track"] is None and seen["text"] == "Lakitu Lagoon" and not seen["from"]
@@ -179,7 +182,7 @@ def vote_frame(art_shade, framed_at=None, gleam=False):
     return img
 
 
-def test_the_icon_is_the_picked_card_from_before_it_was_highlighted(monkeypatch):
+def test_icon_before_highlight(monkeypatch):
     monkeypatch.setattr(tracks, "read_loading", lambda img: None)
     got = []
     r = tracks.Reader(got.append)
@@ -202,7 +205,7 @@ def test_the_icon_is_the_picked_card_from_before_it_was_highlighted(monkeypatch)
     assert icon[1, 1].min() < 200
 
 
-def test_the_icon_is_made_from_the_frames_the_card_is_clearest_in(monkeypatch):
+def test_icon_from_clearest_frames(monkeypatch):
     monkeypatch.setattr(tracks, "read_loading", lambda img: None)
     r = tracks.Reader(lambda seen: None)
     white = np.full((1080, 1920, 3), 255, np.uint8)
@@ -219,7 +222,7 @@ def test_the_icon_is_made_from_the_frames_the_card_is_clearest_in(monkeypatch):
     assert abs(int(np.median(icon[35:h - 35, 35:w - 35, 0])) - 100) <= 3
 
 
-def test_one_loading_screen_gives_one_track_with_the_icon(monkeypatch):
+def test_one_pick_per_loading_screen(monkeypatch):
     seen = {"track": "Boo Cinema", "text": "Boo Cinema", "route": True, "from": "Acorn Heights"}
     frames = [None, seen, seen, seen, seen, None]
     calls = iter(frames + [None] * 40 + [seen, seen])
@@ -235,7 +238,7 @@ def test_one_loading_screen_gives_one_track_with_the_icon(monkeypatch):
     assert got[0]["from"] == "Acorn Heights" and got[0]["icon"] is not None and got[1]["icon"] is None
 
 
-def test_the_next_loading_screen_right_away_is_a_new_one(monkeypatch):
+def test_back_to_back_loading_screens(monkeypatch):
     first = {"track": "Mario Circuit", "text": "Mario Circuit", "route": True, "from": "Dry Bones Burnout",
              "tip": (1645, 722), "side": -1}
     floating = dict(first, tip=(1645, 726))
@@ -251,7 +254,7 @@ def test_the_next_loading_screen_right_away_is_a_new_one(monkeypatch):
     assert [g["from"] for g in got] == ["Dry Bones Burnout", "Bowser's Castle"]
 
 
-def test_a_misread_number_is_not_a_new_loading_screen(monkeypatch):
+def test_ignore_misread_track_number(monkeypatch):
     two = {"track": "SNES Ghost Valley 2", "text": "sNEs Ghost Valley 2", "route": False, "from": None,
            "tip": (1509, 407), "side": 1}
     one = dict(two, track="SNES Ghost Valley 1", text="sNEs Ghost Valley 1")
@@ -266,7 +269,7 @@ def test_a_misread_number_is_not_a_new_loading_screen(monkeypatch):
     assert [g["track"] for g in got] == ["SNES Ghost Valley 2"]
 
 
-def test_a_name_missing_its_number_matches_no_track():
+def test_reject_missing_track_number():
     assert tracks.match("sNEs Ghost Valley")[0] is None
     assert tracks.match("Salty Salty Speedway")[0] == "Salty Salty Speedway"
     assert tracks.match("Wario's Galleon")[0] == "Wario Shipyard"
@@ -276,13 +279,13 @@ def test_a_name_missing_its_number_matches_no_track():
 
 
 # other languages
-def test_every_name_in_every_language_matches_its_track():
+def test_missing_letter_avoids_false_match():
     for name in tracks.NAMES:
         for local in (name,) + track_names.LOCAL[name]:
             assert tracks.match(local) == (name, 1.0), local
 
 
-def test_a_name_missing_a_letter_is_never_taken_for_another_track():
+def test_avoid_false_matches_on_deletion():
     exact = {tracks._norm(n): name for name in tracks.NAMES for n in (name,) + track_names.LOCAL[name]}
     for name in tracks.NAMES:
         for local in (name,) + track_names.LOCAL[name]:
@@ -298,12 +301,12 @@ def test_a_name_missing_a_letter_is_never_taken_for_another_track():
                                         ("Wydmowa Wyzyna #2", "Desert Hills 2"), ("Galeon de Wario", "Wario Shipyard"),
                                         ("SNES Marios Piste 2", "SNES Mario Circuit 2"),
                                         ("SFC 巧克カ岛 2", "SNES Choco Island 2"), ("奇諾比奧エ廠", "Toad's Factory")])
-def test_misread_names_in_other_languages_still_match(read, name):
+def test_match_localized_typos(read, name):
     got, similarity = tracks.match(read)
     assert got == name and similarity >= tracks.MATCH
 
 
-def test_a_two_letter_name_is_still_a_track(reads_as):
+def test_two_letter_track_name(reads_as):
     reads_as("？神殿")
     assert tracks.read_loading(label_frame(1419, 357, 180, 1))["track"] == "Great ? Block Ruins"
     reads_as("ab")
@@ -330,7 +333,7 @@ def found(track, start=None):
     return {"track": track, "text": track, "route": bool(start), "from": start, "icon": None}
 
 
-def test_a_loading_screen_is_the_next_races_track(monkeypatch):
+def test_assign_pick_to_next_race(monkeypatch):
     c = make_controller(monkeypatch, races_done=4)
     c._track_found(found("Boo Cinema", "Acorn Heights"))
     assert c.race_tracks[5]["track"] == "Boo Cinema" and c.race_tracks[5]["from"] == "Acorn Heights"
@@ -339,7 +342,51 @@ def test_a_loading_screen_is_the_next_races_track(monkeypatch):
     assert (view["races"]["5"]["from_abbr"], view["races"]["5"]["abbr"]) == ("AH", "BCi")
 
 
-def test_a_race_the_scores_missed_still_gets_its_track(monkeypatch):
+def test_refresh_icons_in_one_scan(monkeypatch):
+    c = make_controller(monkeypatch)
+    icon = tracks.icon_path("Boo Cinema")
+    icon.write_bytes(b"first")
+    tracks.icon_path("Unknown track").write_bytes(b"other")
+    scans = []
+    scandir = os.scandir
+
+    def scan(path):
+        scans.append(path)
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scan)
+    assert not c._tracks_view()["races"] and not scans
+    c.race_tracks = {i: found("Boo Cinema", "Acorn Heights") for i in range(1, 13)}
+    c.race_tracks[2].update(track=None, text="Unknown track", **{"from": "Boo Cinema"})
+    view = c._tracks_view()["races"]
+    assert scans == [icon.parent]
+    assert view["1"]["icon"] == view["12"]["icon"] == view["2"]["from_icon"] == tracks.icon_url("Boo Cinema")
+    assert view["1"]["from_icon"] is None
+    assert view["2"]["icon"] == tracks.icon_url("Unknown track")
+    stamp = icon.stat().st_mtime + 5
+    icon.write_bytes(b"second")
+    os.utime(icon, (stamp, stamp))
+    assert c._tracks_view()["races"]["1"]["icon"] != view["1"]["icon"]
+
+
+def test_handle_disappearing_icon(monkeypatch):
+    def gone():
+        raise FileNotFoundError
+
+    entries = [SimpleNamespace(name="boo-cinema.jpg", stat=gone),
+               SimpleNamespace(name="dk-pass.jpg", stat=lambda: SimpleNamespace(st_mtime=99.5)),
+               SimpleNamespace(name="other.jpg", stat=lambda: pytest.fail("unrelated icon"))]
+    monkeypatch.setattr(os, "scandir", lambda path: nullcontext(entries))
+    assert tracks.icon_urls(["Boo Cinema", "DK Pass"]) == {"Boo Cinema": None, "DK Pass": "/track-icon/dk-pass.jpg?99"}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="case-insensitive Windows icon filenames")
+def test_lowercase_icon_urls():
+    (tracks.icons_dir() / "Boo-Cinema.JPG").write_bytes(b"icon")
+    assert tracks.icon_urls(["Boo Cinema"])["Boo Cinema"] == tracks.icon_url("Boo Cinema")
+
+
+def test_track_for_missed_race(monkeypatch):
     c = make_controller(monkeypatch, races_done=2)
     c._track_found(found("Crown City"))
     c._track_found(found("Peach Stadium"))       # race 3's scoreboard was missed
@@ -349,7 +396,7 @@ def test_a_race_the_scores_missed_still_gets_its_track(monkeypatch):
     assert c.race_tracks[5]["track"] == "DK Pass"
 
 
-def test_the_first_loading_screen_of_the_next_mogi_carries_over(monkeypatch):
+def test_carry_over_next_mogi_pick(monkeypatch):
     c = make_controller(monkeypatch, races_done=12)
     c.race_tracks = {12: dict(found("Rainbow Road"), time=time.time() - 400)}
     c._track_found(found("Acorn Heights"))
@@ -358,21 +405,21 @@ def test_the_first_loading_screen_of_the_next_mogi_carries_over(monkeypatch):
     assert list(c.race_tracks) == [1] and c.race_tracks[1]["track"] == "Acorn Heights"
 
 
-def test_a_new_mogi_clears_even_its_first_race_seen_just_now(monkeypatch):
+def test_reset_clears_current_pick(monkeypatch):
     c = make_controller(monkeypatch, races_done=0)
     c._track_found(found("Peach Beach", "Great ? Block Ruins"))
     c._new_mogi_tracks(0)
     assert c.race_tracks == {}
 
 
-def test_a_new_mogi_drops_old_tracks(monkeypatch):
+def test_reset_discards_stale_picks(monkeypatch):
     c = make_controller(monkeypatch, races_done=6)
     c.race_tracks = {r: dict(found("Boo Cinema"), time=time.time() - 900) for r in range(1, 7)}
     c._new_mogi_tracks(6)
     assert c.race_tracks == {}
 
 
-def test_tracks_come_back_with_a_continued_mogi(monkeypatch):
+def test_resume_track_history(monkeypatch):
     c = make_controller(monkeypatch, races_done=3)
     c._track_found(found("Boo Cinema", "Acorn Heights"))
     records.MogiSaver().save(Session(12, "6v6"), "places", {str(r): e for r, e in c.race_tracks.items()})
@@ -388,7 +435,7 @@ def card(inside, around=(120, 90, 60), size=(222, 140), at=(9, 7)):
     return img
 
 
-def test_the_newest_icon_replaces_the_old_one(tmp_path):
+def test_replace_existing_icon(tmp_path):
     assert tracks.save_icon("Boo Cinema", tracks.to_border(card((100, 60, 200))))
     first = tracks.icon_path("Boo Cinema").read_bytes()
     assert tracks.save_icon("Boo Cinema", tracks.to_border(card((30, 160, 30))))
@@ -399,7 +446,7 @@ def test_the_newest_icon_replaces_the_old_one(tmp_path):
     assert tracks.icon_url("Boo Cinema").startswith("/track-icon/boo-cinema.jpg?")
 
 
-def test_an_icon_without_a_card_in_it_is_not_kept(tmp_path, monkeypatch):
+def test_discard_invalid_icon(tmp_path, monkeypatch):
     monkeypatch.setattr(tracks.paths, "data_dir", lambda: tmp_path)
     sea = np.full((124, 204, 3), (150, 110, 40), np.uint8)
     assert not tracks.save_icon("Mario Circuit", sea) and tracks.icon_url("Mario Circuit") is None
@@ -410,7 +457,7 @@ def test_an_icon_without_a_card_in_it_is_not_kept(tmp_path, monkeypatch):
     assert tracks.save_icon("Mario Circuit", tracks.to_border(card((30, 160, 30))))
 
 
-def test_tracks_in_the_overlay_are_their_own_setting(monkeypatch):
+def test_independent_overlay_toggle(monkeypatch):
     c = make_controller(monkeypatch)
     c.settings["auto_tracks"] = False
     c._save_settings = c._sync_watcher = c._sync_tracks = lambda: None
@@ -422,7 +469,7 @@ def test_tracks_in_the_overlay_are_their_own_setting(monkeypatch):
     assert settings._clean({"overlay_tracks": True})["overlay_tracks"]
 
 
-def test_the_overlay_pick_options_are_kept(monkeypatch):
+def test_save_overlay_options(monkeypatch):
     c = make_controller(monkeypatch)
     c._save_settings = c._sync_watcher = c._sync_tracks = lambda: None
     assert not c.settings["overlay_hide_racing"] and not c.settings["overlay_only_tracks"]
@@ -432,7 +479,7 @@ def test_the_overlay_pick_options_are_kept(monkeypatch):
     assert kept["overlay_hide_racing"] and not kept["overlay_only_tracks"]
 
 
-def test_a_misread_track_is_removed_and_the_rest_stays(monkeypatch):
+def test_remove_misread_track(monkeypatch):
     c = make_controller(monkeypatch, races_done=4)
     c._track_found(found("Boo Cinema"))
     c.done = 5
@@ -442,7 +489,7 @@ def test_a_misread_track_is_removed_and_the_rest_stays(monkeypatch):
     c._note_action("remove_track", {"race": 5}, {"ok": True})
 
 
-def test_removing_an_extra_track_moves_the_one_it_pushed_back(monkeypatch):
+def test_shift_tracks_after_removal(monkeypatch):
     c = make_controller(monkeypatch, races_done=4)
     c._track_found(found("Boo Cinema"))
     c._track_found(found("DK Pass"))
@@ -468,7 +515,7 @@ def test_copy_track_picks(monkeypatch):
     assert copied == ["MBC\nAH>BCi\nrGV2\nSNT"]
 
 
-def test_an_icon_cut_before_gets_the_same_outline(tmp_path, monkeypatch):
+def test_restore_old_icon_border(tmp_path, monkeypatch):
     monkeypatch.setattr(tracks.paths, "data_dir", lambda: tmp_path)
     img = np.full((140, 222, 3), (120, 90, 60), np.uint8)
     at = np.array([9, 7])

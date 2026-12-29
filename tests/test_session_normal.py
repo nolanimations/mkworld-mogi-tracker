@@ -102,11 +102,11 @@ def test_normal_12p_mogi(seed, fmt):
 
 
 @pytest.mark.parametrize("seed", range(25))
-def test_12p_mogi_with_the_odd_11_player_race(seed):
+def test_12p_with_11p_races(seed):
     play(12, "2v2", seed, eleven=0.15)
 
 
 @pytest.mark.parametrize("fmt", ["2v2", "4v4", "6v6"])
 @pytest.mark.parametrize("seed", range(20))
-def test_normal_24p_mogi_with_partial_reads(seed, fmt):
+def test_24p_with_partial_reads(seed, fmt):
     play(24, fmt, seed, partial=0.25)

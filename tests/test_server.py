@@ -39,13 +39,25 @@ def post(url, token):
     return urllib.request.urlopen(req, timeout=5)
 
 
-def test_second_copy_is_refused(running):
+def test_reject_second_instance(running):
     ctrl, _ = running
     with pytest.raises(server.AlreadyRunning):
         server.start(FakeController(ctrl.port))
 
 
-def test_changes_need_the_page_token(running):
+def test_bundled_assets_and_shared_font(running):
+    _, url = running
+    for path, mime in [("static/app.js", "text/javascript"), ("static/app.css", "text/css"),
+                       ("static/pattern-ink.svg", "image/svg+xml"), ("static/icon.png", "image/png"),
+                       ("overlay", "text/html"), ("font/race", "font/otf"), ("font/score", "font/ttf")]:
+        with urllib.request.urlopen(url + path, timeout=5) as response:
+            assert response.headers.get_content_type() == mime
+            assert response.read()
+    assert server.FONTS_CSS.count('url("/font/fallback")') == 2
+    assert server.BUNDLED_FONTS["score"] == server.BUNDLED_FONTS["fallback"]
+
+
+def test_require_page_token(running):
     ctrl, url = running
     with pytest.raises(urllib.error.HTTPError) as e:
         post(url + "api/capture", "wrong")
@@ -56,7 +68,7 @@ def test_changes_need_the_page_token(running):
     assert ctrl.acted == [("capture", {})]
 
 
-def test_other_hosts_and_paths_are_refused(running):
+def test_reject_foreign_hosts_and_traversal(running):
     _, url = running
     req = urllib.request.Request(url + "api/state", headers={"Host": "evil.example"})
     with pytest.raises(urllib.error.HTTPError) as e:

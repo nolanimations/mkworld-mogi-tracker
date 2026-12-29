@@ -50,7 +50,7 @@ def shared():
     return s
 
 
-def test_a_moved_player_takes_their_points_along_and_stays(shared):
+def test_move_player_with_points(shared):
     s = shared
     before = totals(s)
     name = by_team(s)["A"][0]
@@ -65,7 +65,7 @@ def test_a_moved_player_takes_their_points_along_and_stays(shared):
         assert all(r["total"] == sum(m["mogi"] for m in r["members"]) for r in s.standings())
 
 
-def test_the_gain_of_the_last_race_moves_along(shared):
+def test_move_last_race_gain(shared):
     s = shared
     first, s.t = s.t, race(s.t, list(s.t)[::-1])
     s.apply_capture(board(s.t))
@@ -76,7 +76,7 @@ def test_the_gain_of_the_last_race_moves_along(shared):
         assert r["gain"] == sum(gains[m["name"]] for m in r["members"])
 
 
-def test_undo_takes_back_the_move_and_automatic_works_after_later_captures(shared):
+def test_undo_restores_auto_team(shared):
     s = shared
     before, name = by_team(s), by_team(s)["A"][0]
     move(s, name, "A2")
@@ -92,7 +92,7 @@ def test_undo_takes_back_the_move_and_automatic_works_after_later_captures(share
     assert name in by_team(s)["A2"]
 
 
-def test_dragging_a_player_back_leaves_nothing_behind(shared):
+def test_move_back_restores_standings(shared):
     s = shared
     before, name = copy.deepcopy(s.places), by_team(s)["A"][0]
     move(s, name, "A2")
@@ -100,7 +100,7 @@ def test_dragging_a_player_back_leaves_nothing_behind(shared):
     assert [{k: v for k, v in pl.items() if k not in ("in", "auto_in")} for pl in s.places] == before
 
 
-def test_moves_last_through_a_new_room_and_take_banked_points_along(shared):
+def test_move_banked_points_after_reopen(shared):
     s = shared
     name, other = by_team(s)["A"][0], by_team(s)["A2"][0]
     s.bank_all()
@@ -116,7 +116,7 @@ def test_moves_last_through_a_new_room_and_take_banked_points_along(shared):
     assert all(r["total"] == sum(m["mogi"] for m in r["members"]) for r in s.standings())
 
 
-def test_a_team_without_players_stays_until_others_are_moved_in(shared):
+def test_keep_empty_team(shared):
     s = shared
     mine, others = by_team(s)["A"], by_team(s)["A2"]
     for name in mine:
@@ -130,7 +130,7 @@ def test_a_team_without_players_stays_until_others_are_moved_in(shared):
     assert not any("seats" in r for r in s.standings())
 
 
-def test_manual_points_stay_with_the_team(shared):
+def test_manual_points_stay_with_team(shared):
     s = shared
     s.adjust("A2", 20)
     before = totals(s)
@@ -139,7 +139,7 @@ def test_manual_points_stay_with_the_team(shared):
     assert totals(s)["A2"] == before["A2"] - s.t[name]
 
 
-def test_a_sub_inherits_the_team(shared):
+def test_sub_inherits_team(shared):
     s = shared
     name = by_team(s)["A"][0]
     move(s, name, "A2")
@@ -149,7 +149,7 @@ def test_a_sub_inherits_the_team(shared):
     assert "Zz Newcomer" in by_team(s)["A2"]
 
 
-def test_format_change_and_new_mogi_clear_the_moves(shared):
+def test_format_and_reset_clear_moves(shared):
     s = shared
     fresh = copy.deepcopy(s)
     move(s, by_team(s)["A"][0], "A2")
@@ -161,7 +161,7 @@ def test_format_change_and_new_mogi_clear_the_moves(shared):
     assert not s.places and not s.old_room
 
 
-def test_moves_that_make_no_sense_do_nothing(shared):
+def test_ignore_invalid_moves(shared):
     s = shared
     name = by_team(s)["A"][0]
     n = len(s._undo)
@@ -173,7 +173,7 @@ def test_moves_that_make_no_sense_do_nothing(shared):
     assert len(s._undo) == n and s.snapshot()["movable"] and not ffa.snapshot()["movable"]
 
 
-def test_handing_back_the_last_of_all_moved_players_is_automatic_again():
+def test_restore_all_auto_teams():
     s = Session(12, "2v2")
     t = room("ABCDEF", 2)
     for _ in range(2):
@@ -188,7 +188,7 @@ def test_handing_back_the_last_of_all_moved_players_is_automatic_again():
     assert clean(s) == before
 
 
-def test_the_open_spot_of_an_11_player_start_stays():
+def test_keep_11p_open_spot():
     s = Session(12, "6v6")
     names = list(room("AB", 6))[:11]
     s.apply_capture(board({n: p for n, p in zip(names, TABLE_11P)}))
@@ -198,7 +198,7 @@ def test_the_open_spot_of_an_11_player_start_stays():
     assert {r["key"]: r["seats"] for r in s.standings()} == {"A": "5/6", "B": "7/6"}
 
 
-def test_a_mogi_saved_by_an_older_version_can_be_moved_in(shared):
+def test_move_in_legacy_save(shared):
     s = shared
     s.bank_all()
     s.apply_capture(board(race({n: 0 for n in s.t})))
@@ -210,7 +210,7 @@ def test_a_mogi_saved_by_an_older_version_can_be_moved_in(shared):
     assert all(r["total"] == sum(m["mogi"] for m in r["members"]) for r in s.standings())
 
 
-def test_a_reopened_room_saved_by_an_older_version_does_not_crash(shared):
+def test_reopen_legacy_save(shared):
     s = shared
     for _ in range(3):
         s.t = race(s.t)
@@ -241,7 +241,7 @@ def clean(s):
 
 
 @pytest.mark.parametrize("seed", range(12))
-def test_automatic_teams_go_on_as_if_nobody_was_moved(seed):
+def test_preserve_auto_assignments(seed):
     rnd = random.Random(seed)
     lobby, fmt = rnd.choice([(12, "2v2"), (12, "3v3"), (12, "6v6"), (24, "2v2"), (24, "4v4"), (24, "6v6")])
     size = teams.TEAM_SIZES[fmt]

@@ -1,4 +1,6 @@
 import os
+import sys
+from importlib.metadata import version
 
 root = os.path.abspath(os.path.join(SPECPATH, ".."))
 
@@ -25,6 +27,14 @@ a = Analysis(
 )
 UNUSED = ("opencv_videoio_ffmpeg", "_avif")
 a.binaries = [b for b in a.binaries if not any(u in b[0] for u in UNUSED)]
+if sys.platform == "win32":
+    # This CPU wheel links the engine into its Python extension. The standalone
+    # C API DLL is collected by PyInstaller too, but the tracker never loads it.
+    if version("onnxruntime") == "1.20.1":
+        a.binaries = [b for b in a.binaries
+                      if b[0].replace("\\", "/").lower() != "onnxruntime/capi/onnxruntime.dll"]
+    else:
+        print("Keeping onnxruntime.dll until the new wheel's dependencies have been checked.")
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, a.binaries, a.datas, [],

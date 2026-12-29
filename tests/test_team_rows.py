@@ -26,12 +26,12 @@ def contrast(crop):
 
 @pytest.mark.parametrize("bg, fg", [(ORANGE_OBS, RED_TEXT_OBS), (ORANGE_CARD, RED_TEXT_CARD), (ORANGE_BLOWN, RED_TEXT_BLOWN)],
                          ids=["obs", "capture card", "blown out red"])
-def test_dark_text_on_a_team_row_is_found_also_with_little_contrast(bg, fg):
+def test_low_contrast_team_text(bg, fg):
     crop = row(bg, "xc Amity", fg)
     assert ocr.dark_text_row(crop)
 
 
-def test_blown_out_red_text_is_found_though_it_is_hardly_darker_and_comes_out_clear():
+def test_recover_overexposed_red_text():
     crop = row(ORANGE_BLOWN, "xc Amity", RED_TEXT_BLOWN)
     assert contrast(crop) < ocr.TEAM_TEXT_DARKER
     assert ocr.dark_text_row(crop)
@@ -39,7 +39,7 @@ def test_blown_out_red_text_is_found_though_it_is_hardly_darker_and_comes_out_cl
     assert np.percentile(light, 99) > 200 and np.median(light) < 60
 
 
-def test_your_own_row_in_white_is_left_alone_even_with_a_one_letter_name_on_yellow():
+def test_preserve_white_text_on_yellow():
     yellow, white, shadow = (20, 200, 235), (250, 250, 250), (20, 120, 150)
     assert not ocr.dark_text_row(row(yellow, "N", white, outline_bgr=shadow), "name")
     assert not ocr.dark_text_row(row(yellow, "Nolanimati", white, outline_bgr=shadow), "name")

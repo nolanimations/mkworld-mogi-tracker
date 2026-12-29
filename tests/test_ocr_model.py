@@ -7,12 +7,31 @@ import pytest
 from mogi_tracker import ocr
 
 
-def test_missing_model_gives_a_readable_error(tmp_path):
+def test_missing_model_error(tmp_path):
     with pytest.raises(FileNotFoundError, match="README"):
         ocr.Reader(str(tmp_path))
 
 
-def test_crops_are_read_in_parallel_but_answered_in_order():
+def test_share_reader_after_retry(monkeypatch):
+    attempts = []
+
+    def load(path):
+        attempts.append(path)
+        if len(attempts) == 1:
+            raise FileNotFoundError
+        time.sleep(0.02)
+        return object()
+
+    monkeypatch.setattr(ocr, "_reader", None)
+    monkeypatch.setattr(ocr, "Reader", load)
+    with pytest.raises(FileNotFoundError):
+        ocr.get_reader()
+    with ThreadPoolExecutor(8) as pool:
+        readers = list(pool.map(lambda _: ocr.get_reader(), range(16)))
+    assert len(attempts) == 2 and all(r is readers[0] for r in readers)
+
+
+def test_parallel_reads_keep_order():
     class Model:
         def run(self, _, inputs):
             n = round(float(inputs["x"][0, 0, 0, 0]))

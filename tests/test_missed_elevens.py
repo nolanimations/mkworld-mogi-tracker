@@ -1,4 +1,5 @@
 """Races of 11 players that weren't captured"""
+from mogi_tracker import session
 from mogi_tracker.session import Session, _placings
 
 NAMES = ["VR Basil", "VR Corin", "KX Rowan", "KX Sable", "KX Tamsin", "VR Dorran", "KX Wren", "VR Esk", "VR Fennick",
@@ -21,7 +22,7 @@ def board(totals):
     return [{"full_name": n, "white_score": t, "green_score": 0} for n, t in zip(NAMES, totals)]
 
 
-def test_missed_races_of_11_get_their_corrections():
+def test_missed_11p_corrections():
     s = Session(12, "6v6")
     cards = []
     for totals in BOARDS:
@@ -38,7 +39,7 @@ def test_missed_races_of_11_get_their_corrections():
     assert s.race_info() == {"number": 12, "of": 12, "left": 0, "grand": 978, "delta": -6}
 
 
-def test_a_sure_card_is_auto_accepted_like_any_11_player_race():
+def test_auto_accept_certain_correction():
     s = Session(12, "6v6")
     for totals in BOARDS[:4]:
         s.apply_capture(board(totals))
@@ -46,7 +47,7 @@ def test_a_sure_card_is_auto_accepted_like_any_11_player_race():
     assert s.race_info()["delta"] == 0
 
 
-def test_only_a_room_known_to_be_11_counts_races_of_11():
+def test_require_known_11p_room():
     s = Session(12, "6v6")
     s.apply_capture(board(BOARDS[0]))
     assert s.seats_missing() == 1 and s._race_ok(134) == 2
@@ -59,3 +60,18 @@ def test_only_a_room_known_to_be_11_counts_races_of_11():
 def test_finishing_orders():
     assert _placings({1: 24, 2: 24}, 2) == []                           # two players can't both win both races
     assert _placings({i: 2 for i in range(11)}, 5) is None              # too many races to go through
+
+
+def test_equal_gain_correction_order():
+    assert _placings({}, 2) == [{}]
+    assert _placings({4: 19, 2: 19}, 2) == [
+        {4: 2, 2: 1}, {4: 2, 2: 2}, {4: 1, 2: 2}, {4: 1, 2: 1},
+    ]
+
+
+def test_search_budget_counts_dead_ends(monkeypatch):
+    monkeypatch.setattr(session, "PLACINGS_BUDGET", 1)
+    assert _placings({1: 48}, 4) == [{1: 8}]
+    assert _placings({1: 48, 2: 48}, 4) is None
+    monkeypatch.setattr(session, "PLACINGS_BUDGET", 2)
+    assert _placings({1: 48, 2: 48}, 4) == []

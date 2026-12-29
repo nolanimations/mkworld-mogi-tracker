@@ -56,7 +56,7 @@ def rejoined(s, order=None):
     return race({**s.t2, "C one": 0}, order or without("C one") + ["C one"])
 
 
-def test_rejoin_is_banked_with_a_note(s):
+def test_bank_rejoin_with_note(s):
     done = capture(s, rejoined(s))
     assert [x["kind"] for x in done] == ["rejoin"]
     assert questions(s) == [] and notes(s) == ["C one DC'd and rejoined, added 16 points to C"]
@@ -64,7 +64,7 @@ def test_rejoin_is_banked_with_a_note(s):
     assert total(s, "C") == rejoined(s)["C one"] + rejoined(s)["C two"] + 16
 
 
-def test_bot_points_of_a_missed_race_are_banked_too(s):
+def test_bank_missed_bot_points(s):
     t3 = race(s.t2, without("C one")[:4] + ["C one"] + without("C one")[4:])        # bot got 5th
     t4 = race({**t3, "C one": 0}, without("C one") + ["C one"])
     assert len(capture(s, t4)) == 1
@@ -73,14 +73,14 @@ def test_bot_points_of_a_missed_race_are_banked_too(s):
     assert s.race_info()["delta"] == 0 and s.race_info()["number"] == 4
 
 
-def test_missed_11_player_race_is_still_asked(s):
+def test_confirm_missed_11p(s):
     t3 = race(s.t2, without("C one"), TABLE_11P)
     t4 = race({**t3, "C one": 0}, without("C one") + ["C one"])
     assert capture(s, t4) == []
     assert questions(s) == ["Bank 16 for C"]
 
 
-def test_captured_11_player_race_gets_the_correction(s):
+def test_apply_11p_correction(s):
     t3 = race({n: s.t2[n] for n in without("C one")}, without("C one"), TABLE_11P)
     assert [x["kind"] for x in capture(s, t3)] == ["comp11"]
     assert questions(s) == [] and s.race_info()["grand"] == 246
@@ -88,7 +88,7 @@ def test_captured_11_player_race_gets_the_correction(s):
     assert any("left the room" in n for n in notes(s))           # other notes stay
 
 
-def test_11_player_race_or_a_rejoin_that_won(s):
+def test_confirm_ambiguous_11p_win(s):
     s = Session(12, "2v2")
     t = race({}, NAMES)
     capture(s, t)
@@ -99,13 +99,13 @@ def test_11_player_race_or_a_rejoin_that_won(s):
     assert questions(s) == ["Add 15 points"]
 
 
-def test_reopened_room_is_banked(s):
+def test_bank_reopened_room(s):
     assert [x["kind"] for x in capture(s, race({}, NAMES))] == ["room"]
     assert notes(s) == ["Looks like a reopen, banked the old room's 164 points"]
     assert s.race_info()["number"] == 3 and s.race_info()["delta"] == 0 and questions(s) == []
 
 
-def test_misread_total_is_asked_not_banked(s):
+def test_confirm_misread_total(s):
     t3 = race(s.t2, NAMES)
     assert capture(s, {**t3, "B one": 3}) == []                   # 30 read as 3
     assert questions(s) == ["Bank 20 for B"]
@@ -113,7 +113,7 @@ def test_misread_total_is_asked_not_banked(s):
     assert total(s, "B") == 4 * 10 + 4 * 9
 
 
-def test_82_points_dont_make_a_misread_add_up():
+def test_confirm_82_point_misread():
     s = Session(12, "2v2")
     t = dict.fromkeys(NAMES, 0)
     for _ in range(6):
@@ -125,13 +125,13 @@ def test_82_points_dont_make_a_misread_add_up():
     assert questions(s) == ["Bank 82 for A"]
 
 
-def test_a_total_read_as_0_is_no_rejoin_with_a_bots_points(s):
+def test_confirm_zero_total(s):
     t4 = race(race(s.t2, NAMES), NAMES)                            # race 3 isn't captured
     assert capture(s, {**t4, "F one": 0}) == []
     assert questions(s) == [f"Bank {s.t2['F one']} for F"]
 
 
-def test_offer_left_open_still_works_after_bank_all_and_after_a_reopen(s):
+def test_pending_rejoin_after_banking(s):
     t3 = rejoined(s)
     s.apply_capture(board(t3))
     s.bank_all()
@@ -139,7 +139,7 @@ def test_offer_left_open_still_works_after_bank_all_and_after_a_reopen(s):
     assert total(s, "C") == t3["C one"] + t3["C two"] + 16
 
 
-def test_guess_from_the_missing_points_is_asked():
+def test_confirm_inferred_rejoin():
     s = Session(12, "2v2")
     t = race({}, NAMES)
     capture(s, t)
@@ -148,7 +148,7 @@ def test_guess_from_the_missing_points_is_asked():
     assert questions(s) == ["Bank 12 for A"] and "only add up" in s.suggestions[0]["text"]
 
 
-def test_two_rejoins_in_one_race_are_checked_together(s):
+def test_accept_two_rejoins(s):
     t3 = race({**s.t2, "C one": 0, "D one": 0}, [n for n in NAMES if n not in ("C one", "D one")] + ["C one", "D one"])
     assert len(capture(s, t3)) == 2
     assert s.race_info()["delta"] == 0 and len(notes(s)) == 2
@@ -156,7 +156,7 @@ def test_two_rejoins_in_one_race_are_checked_together(s):
     assert questions(s) == ["Bank 16 for C", "Bank 12 for D"]
 
 
-def test_undo_takes_back_only_the_correction_and_asks_again(s):
+def test_undo_correction_restores_prompt(s):
     capture(s, rejoined(s))
     assert s.undo_label() == "bank 16 for C"
     s.undo()
@@ -165,7 +165,7 @@ def test_undo_takes_back_only_the_correction_and_asks_again(s):
     assert s.undo_label() == "capture"
 
 
-def test_recapture_after_undo_asks_for_that_race_only(s):
+def test_undo_only_affects_same_race(s):
     t3 = rejoined(s)
     capture(s, t3)
     s.undo(), s.undo()
@@ -177,21 +177,21 @@ def test_recapture_after_undo_asks_for_that_race_only(s):
     assert [x["button"] for x in capture(s, t4)] == [f"Bank {t3['E one']} for E"]
 
 
-def test_recapture_that_reads_something_else_is_accepted_again(s):
+def test_accept_changed_recapture(s):
     capture(s, rejoined(s))
     s.undo(), s.undo()
     other = rejoined(s, ["C one"] + without("C one"))
     assert len(capture(s, other)) == 1
 
 
-def test_undoing_just_the_capture_is_no_objection(s):
+def test_undo_capture_allows_correction(s):
     t3 = rejoined(s)
     s.apply_capture(board(t3))
     s.undo()
     assert len(capture(s, t3)) == 1
 
 
-def test_new_mogi_forgets_what_was_undone(s):
+def test_reset_clears_declined_corrections(s):
     capture(s, rejoined(s))
     s.undo()
     s.reset()
@@ -199,7 +199,7 @@ def test_new_mogi_forgets_what_was_undone(s):
     assert len(capture(s, rejoined(s))) == 1
 
 
-def test_capturing_the_same_board_again_does_nothing(s):
+def test_ignore_duplicate_board(s):
     capture(s, rejoined(s))
     before = s.grand_total()
     assert capture(s, rejoined(s)) == [] and s.grand_total() == before
@@ -221,7 +221,7 @@ def test_24p_rejoin(missed, accepted):
 
 
 @pytest.mark.parametrize("on", [True, False])
-def test_controller_accepts_before_it_copies(s, on, monkeypatch):
+def test_correct_before_copy(s, on, monkeypatch):
     c = Controller.__new__(Controller)
     c.session, c.settings, c.lock = s, {**settings.DEFAULTS, "auto_accept": on, "auto_copy": True}, threading.RLock()
     copied = []

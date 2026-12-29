@@ -15,7 +15,7 @@ def check(monkeypatch):
     return run
 
 
-def test_update_notice_only_on_the_first_start_of_a_newer_version(check):
+def test_update_notice_shown_once(check):
     assert check("0.9.0") == (True, __version__)
     assert check(__version__) == (False, __version__)
     assert check("") == (True, __version__)                    # settings from before this (1.0.0 - 1.0.2)

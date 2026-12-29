@@ -411,6 +411,8 @@
     }).catch(() => setTimeout(reconnect, 3000));
   }
   addEventListener("resize", () => { if (last) draw(last); });
-  Promise.all(["italic 20px MKRace", "20px MKFallback", "20px MKScore"].map((f) => document.fonts.load(f, "A1★")))
-    .catch(() => {}).then(() => ping().then((now) => { run = now; }).catch(() => {})).then(connect);
+  const fonts = Promise.all(["italic 20px MKRace", "20px MKFallback", "20px MKScore"]
+    .map((f) => document.fonts.load(f, "A1★"))).catch(() => {});
+  const initialPing = ping().then((now) => { run = now; }).catch(() => {});
+  Promise.all([fonts, initialPing]).then(connect);
 })();

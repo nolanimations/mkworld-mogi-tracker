@@ -22,14 +22,14 @@ def team_totals(s):
     return {r["tag"]: r["total"] for r in s.standings()}
 
 
-def test_tags_then_players_without_their_tag():
+def test_group_players_by_tag():
     s, t = play_6v6(2)
     assert s.indivs_text() == ("GK\nPebble 21\nTumble 17\nRover 14\nDinko 12\nplum 10\nCobble 8\n\n"
                                "V$\nThistle 21\nRook 17\nmallow 14\nLorne 12\nKestrel 10\nBrine 8")
 
 
 @pytest.mark.parametrize("eleven", [False, True])
-def test_a_sub_and_the_player_they_replaced_each_get_a_line_with_their_races(eleven):
+def test_sub_and_original_race_counts(eleven):
     s, t = play_6v6(5)
     racers = [n for n in GK + VS if n != "GK Pebble"]
     t = {n: v for n, v in t.items() if n != "GK Pebble"}
@@ -46,7 +46,7 @@ def test_a_sub_and_the_player_they_replaced_each_get_a_line_with_their_races(ele
     assert sum(sum(parts) for _, lines, extra in s.indivs()[:1] for _, parts, _ in lines) == team_totals(s)["GK"]
 
 
-def test_a_rejoin_is_one_line_as_an_addition():
+def test_combine_rejoin_points():
     s, t = play_6v6(3)
     t["GK Rover"] = 0
     t = race(t, GK + VS)
@@ -55,7 +55,7 @@ def test_a_rejoin_is_one_line_as_an_addition():
     assert "Rover 10+18" in s.indivs_text().split("\n")            # 10 since the rejoin, 18 before
 
 
-def test_points_added_by_hand_are_a_penalty_or_bonus_line():
+def test_manual_bonus_and_penalty():
     s, _ = play_6v6(2)
     s.adjust("GK", -5)
     s.adjust("V$", 3)
@@ -76,32 +76,32 @@ def eleven_player_start(sub):
     return s
 
 
-def test_no_sub_ever_joined_the_team_gets_the_open_spots_corrections_as_a_bonus():
+def test_open_spot_team_bonus():
     f = eleven_player_start(sub=False).indivs_text().split("\n\n")[-1].split("\n")
     assert f[0] == "F" and f[-1] == "Bonus +1" and len(f) == 3
 
 
-def test_a_sub_takes_the_open_spots_corrections():
+def test_sub_inherits_open_spot_points():
     s = eleven_player_start(sub=True)
     f = next(lines for tag, lines, extra in s.indivs() if tag == "F")
     assert ("sub", [10, 1]) in [(name, parts) for name, parts, races in f]
     assert all(extra == 0 for _, _, extra in s.indivs())
 
 
-def test_ffa_is_just_the_players():
+def test_ffa_player_list():
     s = Session(lobby=12, fmt="FFA")
     s.apply_capture(board(race({}, FFA_NAMES)))
     s.adjust("Moth", -2)
     assert s.indivs_text().split("\n")[:4] == ["Lantern 15", "メロメロ 12", "I:·I 9000K 9", "Moth 10-2"]
 
 
-def test_the_tag_is_only_cut_off_where_it_ends():
+def test_strip_whole_tags_only():
     assert _common_tag(["V$ Ruby", "V$ mati"]) == "V$" and _common_tag(["GK★Zubarrr", "GK plum"]) == "GK"
     assert _common_tag(["HRS s☆Jeff", "HRS☆Foni"]) == "HRS" and _common_tag(["Bow champ", "B◆"]) == ""
     assert _without_tag("Bow champ", ["B"]) == "Bow champ" and _without_tag("B◆", ["B"]) == "B◆"
     assert _without_tag("ZX★みず", ["ZX"]) == "みず"
 
 
-def test_the_old_logic_copies_indivs_too():
+def test_classic_indivs():
     s, _ = play_6v6(2, session_classic.Session(12, "6v6"))
     assert s.indivs_text().startswith("GK\n") and "\n\nV$\n" in s.indivs_text()

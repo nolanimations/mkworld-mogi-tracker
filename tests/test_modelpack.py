@@ -5,7 +5,7 @@ import pytest
 from mogi_tracker import modelpack
 
 
-def test_pack_round_trip_and_hides_the_model():
+def test_packed_model_round_trip():
     model = os.urandom(5000) + b"onnx graph and weights" * 50
     packed = modelpack.pack(model)
     assert packed.startswith(modelpack.MAGIC)
@@ -13,6 +13,6 @@ def test_pack_round_trip_and_hides_the_model():
     assert modelpack.unpack(packed) == model
 
 
-def test_unpack_refuses_other_files():
+def test_reject_invalid_pack():
     with pytest.raises(ValueError):
         modelpack.unpack(b"\x08\x07not a packed model")

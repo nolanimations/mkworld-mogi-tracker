@@ -20,11 +20,11 @@ ROOM_4V4 = [f"{tag} {name}" for tag in ("AB", "AX", "Qu", "Zz", "Hm", "Pi")
 
 @pytest.mark.parametrize("names, lobby, fmt", [(ROOM_6V6, 12, "6v6"), (ROOM_2V2, 24, "2v2"), (ROOM_FFA, 24, "FFA"),
                                                (ROOM_4V4, 24, "4v4")])
-def test_format_from_the_tags(names, lobby, fmt):
+def test_format_from_tags(names, lobby, fmt):
     assert teams.detect_format(names, lobby) == fmt
 
 
-def test_one_misread_tag_or_one_missing_player_still_fits():
+def test_tolerate_bad_tag_or_missing_player():
     names = list(ROOM_6V6)
     names[0] = "CK Pebble"
     assert teams.detect_format(names, 12) == "6v6"
@@ -35,7 +35,7 @@ def test_one_misread_tag_or_one_missing_player_still_fits():
 
 
 @pytest.mark.parametrize("misread, fmt", [(2, "6v6"), (3, None)])
-def test_messy_tags_are_not_taken_for_ffa(misread, fmt):
+def test_messy_tags_avoid_ffa(misread, fmt):
     # 6v6 where one team's tag also starts with A, and some of the ΛF team were read as AF. Two in 24 still works for this,
     # with three no format fits, but nearly everyone has a teammate, so it's not FFA either
     names = ([f"ZX★{n}" for n in "abcdef"] + [f"anb {n}" for n in "abcdef"] + [f"HRS {n}" for n in "abcdef"] +
@@ -53,7 +53,7 @@ def test_messy_tags_are_not_taken_for_ffa(misread, fmt):
     ({**{k: k + 1 for k in range(1, 10)}, 11: 13}, 12),
     ({0: 1, 1: 2, 7: 8, 8: 9, 10: 17, 11: 12}, 12),
 ])
-def test_player_count_from_the_ranks(ranks, lobby):
+def test_lobby_from_ranks(ranks, lobby):
     assert ocr.lobby_of(ranks) == lobby
 
 
@@ -66,7 +66,7 @@ def engine(request):
     return request.param
 
 
-def test_first_capture_sets_the_room_up_and_undo_takes_it_back(engine):
+def test_undo_first_capture_setup(engine):
     s = engine.Session(lobby=24, fmt="4v4")
     s.apply_capture(players(ROOM_6V6), lobby=12, auto_format=True)
     assert (s.lobby, s.format, s.format_auto) == (12, "6v6", "6v6")
@@ -74,7 +74,7 @@ def test_first_capture_sets_the_room_up_and_undo_takes_it_back(engine):
     assert (s.lobby, s.format, s.format_auto, s.last_players) == (24, "4v4", None, [])
 
 
-def test_a_different_player_count_mid_mogi_rebuilds_from_the_board(engine):
+def test_lobby_change_rebuilds_teams(engine):
     # 5 races captured with 12 players picked, but it was a 24p 2v2 room
     s = engine.Session(lobby=12, fmt="6v6")
     s.apply_capture(players(ROOM_2V2[:12], 30))
@@ -83,7 +83,7 @@ def test_a_different_player_count_mid_mogi_rebuilds_from_the_board(engine):
     assert s.undo() == "capture" and (s.lobby, s.format) == (12, "6v6")
 
 
-def test_a_different_format_needs_two_captures_in_a_row(engine):
+def test_format_needs_two_captures(engine):
     s = engine.Session(lobby=12, fmt="4v4")
     s.apply_capture(players(ROOM_6V6), auto_format=True)
     assert s.format == "6v6"
@@ -98,7 +98,7 @@ def test_a_different_format_needs_two_captures_in_a_row(engine):
     assert (s.format, s.format_auto) == ("2v2", "2v2")
 
 
-def test_cant_tell_keeps_the_format_and_tries_again(engine):
+def test_retry_unclear_format(engine):
     s = engine.Session(lobby=12, fmt="4v4")
     s.apply_capture(players(ROOM_6V6[:10]), auto_format=True)
     assert (s.format, s.format_auto) == ("4v4", None)
@@ -106,7 +106,7 @@ def test_cant_tell_keeps_the_format_and_tries_again(engine):
     assert (s.format, s.format_auto) == ("6v6", "6v6")
 
 
-def test_switching_auto_on_uses_the_last_capture(engine):
+def test_detect_from_last_capture(engine):
     s = engine.Session(lobby=12, fmt="4v4")
     s.apply_capture(players(ROOM_6V6))
     s.detect_format_now()
@@ -114,7 +114,7 @@ def test_switching_auto_on_uses_the_last_capture(engine):
     assert s.undo() == "format"
 
 
-def test_new_mogi_forgets_what_auto_picked(engine):
+def test_reset_auto_picks(engine):
     s = engine.Session(lobby=12, fmt="4v4")
     s.apply_capture(players(ROOM_6V6), auto_format=True)
     s.reset()
@@ -135,7 +135,7 @@ def make_controller(monkeypatch):
     return c
 
 
-def test_picking_by_hand_turns_auto_off(monkeypatch):
+def test_manual_pick_disables_auto(monkeypatch):
     c = make_controller(monkeypatch)
     c._do_settings({"format": "2v2"})
     assert not c.settings["auto_format"] and c.settings["auto_lobby"] and c.session.format == "2v2"
@@ -146,7 +146,7 @@ def test_picking_by_hand_turns_auto_off(monkeypatch):
     assert c.settings["auto_format"] and c.session.format == "6v6"
 
 
-def test_switching_auto_on_mid_mogi_lets_the_next_capture_fix_the_room(monkeypatch):
+def test_redetect_lobby_mid_mogi(monkeypatch):
     c = make_controller(monkeypatch)
     c._do_settings({"lobby": 12, "format": "6v6"})                 # wrong settings selected
     fake_capture(monkeypatch, {k: k + 1 for k in range(12)}, ROOM_2V2[:12])
@@ -198,7 +198,7 @@ def fake_capture(monkeypatch, frame_ranks, names, total=10):
     return taken, seen
 
 
-def test_a_12p_board_is_read_from_one_frame(monkeypatch):
+def test_12p_single_frame(monkeypatch):
     c = make_controller(monkeypatch)
     taken, seen = fake_capture(monkeypatch, {k: k + 1 for k in range(12)}, ROOM_6V6)
     c._capture_job()
@@ -207,7 +207,7 @@ def test_a_12p_board_is_read_from_one_frame(monkeypatch):
     assert c.message["text"].startswith("Auto picked 12 players and 6v6")
 
 
-def test_a_24p_board_takes_the_whole_burst_and_the_count_stays_for_the_mogi(monkeypatch):
+def test_24p_burst_locks_lobby(monkeypatch):
     c = make_controller(monkeypatch)
     c.session.set_lobby(12)
     taken, seen = fake_capture(monkeypatch, {0: 13, 1: 14, 2: 15}, ROOM_2V2)
@@ -219,7 +219,7 @@ def test_a_24p_board_takes_the_whole_burst_and_the_count_stays_for_the_mogi(monk
     assert seen["lobby"] == 24 and c.session.lobby == 24
 
 
-def test_auto_capture_leaves_the_count_to_the_board_until_the_first_capture(monkeypatch):
+def test_defer_lobby_until_capture(monkeypatch):
     c = make_controller(monkeypatch)
     made = []
     monkeypatch.setattr(controller.autocapture, "Watcher", lambda source, monitor, lobby, *a, camera="": made.append(lobby) or

@@ -44,7 +44,7 @@ def s():
     return s
 
 
-def test_positions_of_the_last_race_and_ranks_in_the_mogi(s):
+def test_race_positions_and_overall_ranks(s):
     assert finishes(s) == placed(NAMES)
     order = NAMES[6:] + NAMES[:6]
     t2 = race(s.t1, order)
@@ -56,14 +56,14 @@ def test_positions_of_the_last_race_and_ranks_in_the_mogi(s):
     assert {n: m["mogi"] for n, m in members(s).items()} == t2
 
 
-def test_missed_race_has_no_positions(s):
+def test_no_positions_after_missed_race(s):
     s.apply_capture(board(race(s.t2, NAMES)))
     assert set(finishes(s).values()) == {None}
     s.apply_capture(board(race(race(s.t2, NAMES), NAMES[::-1])))
     assert finishes(s) == placed(NAMES[::-1])
 
 
-def test_started_mid_mogi():
+def test_mid_mogi_start():
     s = Session(12, "2v2")
     t = race(race(race({}, NAMES), NAMES[::-1]), NAMES)
     s.apply_capture(board(t))
@@ -71,7 +71,7 @@ def test_started_mid_mogi():
     assert members(s)["A one"]["rank"] == 1
 
 
-def test_11_player_race(s):
+def test_11p_positions(s):
     order = without("C one")
     t2 = race({n: s.t1[n] for n in order}, order, TABLE_11P)
     s.apply_capture(board(t2))
@@ -82,19 +82,19 @@ def test_11_player_race(s):
     assert finishes(s) == placed(order + ["C one"])
 
 
-def test_absent_player_that_stays_on_the_board_in_an_11_player_race(s):
+def test_11p_absent_player_on_board(s):
     order = without("C one")
     s.apply_capture(board(race(s.t1, order, TABLE_11P)))
     assert finishes(s) == {**placed(order), "C one": None}
 
 
-def test_10_player_race_gives_no_positions(s):
+def test_no_positions_for_10p(s):
     order = NAMES[:10]
     s.apply_capture(board(race({n: s.t1[n] for n in order}, order, TABLE_11P)))
     assert set(finishes(s).values()) == {None}
 
 
-def test_rejoin_with_a_lower_total_and_a_guessed_one(s):
+def test_rejoin_positions(s):
     order = without("A one") + ["A one"]
     s.apply_capture(board(race({**s.t1, "A one": 0}, order)))
     assert finishes(s) == placed(order)
@@ -106,25 +106,25 @@ def test_rejoin_with_a_lower_total_and_a_guessed_one(s):
     assert finishes(s) == {**placed(order), "F two": None}
 
 
-def test_bot_for_a_player(s):
+def test_bot_positions(s):
     order = without("B one")[:5] + ["Swoop"] + without("B one")[5:]
     s.apply_capture(board(race({n: s.t1[n] for n in without("B one")}, order)))
     assert finishes(s) == placed(order)
     assert members(s)["Swoop"]["mogi"] == s.t1["B one"] + 7
 
 
-def test_one_misread_total_doesnt_hide_the_others(s):
+def test_isolate_misread_total(s):
     t = {**s.t2, "A two": s.t2["A two"] + 30}
     s.apply_capture(board(t))
     assert finishes(s) == {**placed(NAMES[::-1]), "A two": None}
 
 
-def test_two_players_with_the_same_points_have_no_position(s):
+def test_no_positions_for_tied_gains(s):
     s.apply_capture(board({**s.t2, "A two": s.t2["A two"] + 1}))                   # 11th and 10th both gained 3
     assert finishes(s) == {**placed(NAMES[::-1]), "A two": None, "B one": None}
 
 
-def test_capturing_the_same_race_again_keeps_the_positions(s):
+def test_recapture_preserves_positions(s):
     s.apply_capture(board(s.t2))
     s.apply_capture(board(s.t2))
     assert finishes(s) == placed(NAMES[::-1])
@@ -135,14 +135,14 @@ def test_capturing_the_same_race_again_keeps_the_positions(s):
     assert finishes(s) == placed(NAMES)
 
 
-def test_undo_goes_back_to_the_race_before(s):
+def test_undo_restores_positions(s):
     s.apply_capture(board(s.t2))
     s.undo()
     assert finishes(s) == placed(NAMES)
 
 
 @pytest.mark.parametrize("by", ["bank all", "suggestion"])
-def test_reopen_keeps_the_players_points(s, by):
+def test_reopen_preserves_points(s, by):
     s.apply_capture(board(s.t2))
     if by == "bank all":
         s.bank_all()
@@ -160,7 +160,7 @@ def test_reopen_keeps_the_players_points(s, by):
     assert {n: m["mogi"] for n, m in members(s).items()} == race(race(s.t2, NAMES), NAMES[::-1])
 
 
-def test_two_reopens_taken_from_the_question(s):
+def test_two_reopen_suggestions(s):
     s.apply_capture(board(s.t2))
     total = s.t2
     for order in (NAMES[::-1], NAMES[3:] + NAMES[:3]):
@@ -172,12 +172,12 @@ def test_two_reopens_taken_from_the_question(s):
     assert {n: m["mogi"] for n, m in members(s).items()} == total
 
 
-def test_reopen_after_1_race_has_positions(s):
+def test_positions_after_early_reopen(s):
     s.apply_capture(board(race({}, NAMES[::-1])))                                  # F two had 1, now 15
     assert finishes(s) == placed(NAMES[::-1])
 
 
-def test_after_a_reopen_a_new_player_starts_at_0(s):
+def test_new_player_after_reopen(s):
     s.apply_capture(board(s.t2))
     s.bank_all()
     names = without("E two") + ["E zzqx"]
@@ -186,7 +186,7 @@ def test_after_a_reopen_a_new_player_starts_at_0(s):
     assert members(s)["E one"]["mogi"] == s.t2["E one"] + race({}, names)["E one"]
 
 
-def test_undo_and_new_mogi_forget_a_banked_room(s):
+def test_clear_banked_room(s):
     s.bank_all()
     s.undo()
     assert members(s)["A one"]["mogi"] == 15 and s.old_room == []
@@ -196,7 +196,7 @@ def test_undo_and_new_mogi_forget_a_banked_room(s):
     assert members(s)["A one"]["mogi"] == 15
 
 
-def test_24p_board_in_race_order_gives_exact_positions():
+def test_24p_exact_positions():
     s = Session(24, "4v4")
     t = race({}, NAMES_24, TABLE_24P)
     s.apply_capture(board(t, placed(NAMES_24)))
@@ -208,7 +208,7 @@ def test_24p_board_in_race_order_gives_exact_positions():
     assert finishes(s) == placed(NAMES_24[::-1])
 
 
-def test_24p_board_that_was_captured_late_gives_a_range_for_equal_points():
+def test_24p_late_capture_ranges():
     s = Session(24, "4v4")
     t = race({}, NAMES_24, TABLE_24P)
     s.apply_capture(board(t))
@@ -216,7 +216,7 @@ def test_24p_board_that_was_captured_late_gives_a_range_for_equal_points():
     assert [got[n] for n in NAMES_24[:6]] == [1, 2, 3, (4, 5), (4, 5), (6, 7)] and got[NAMES_24[-1]] == 24
 
 
-def test_24p_player_that_wasnt_read_has_no_position():
+def test_24p_missing_player_position():
     s = Session(24, "4v4")
     t = race({}, NAMES_24, TABLE_24P)
     s.apply_capture(board(t))
@@ -228,7 +228,7 @@ def test_24p_player_that_wasnt_read_has_no_position():
     assert finishes(s)["C bob"] is None and finishes(s)["A ann"] == 1
 
 
-def test_24p_player_that_wasnt_read_doesnt_count_for_the_next_race():
+def test_24p_missing_previous_score():
     s = Session(24, "4v4")
     t = race({}, NAMES_24, TABLE_24P)
     s.apply_capture(board(t))
@@ -243,7 +243,7 @@ def merged(gains, total=50):
     return [{"rank": r, "name": f"P{r}", "gain": g, "total": total} for r, g in enumerate(gains, 1)]
 
 
-def test_ocr_takes_the_rank_as_the_position_only_in_race_order():
+def test_ocr_rank_requires_race_order():
     assert [p["finish"] for p in ocr.to_players(merged(TABLE_24P))] == list(range(1, 25))
     assert {p["finish"] for p in ocr.to_players(merged([0] * 24))} == {None}
     assert {p["finish"] for p in ocr.to_players(merged(TABLE_24P[::-1]))} == {None}      # re-sorted by total
@@ -256,7 +256,7 @@ def test_ocr_takes_the_rank_as_the_position_only_in_race_order():
     assert ocr.to_players([]) == []
 
 
-def test_positions_survive_a_format_change(s):
+def test_format_change_keeps_positions(s):
     s.apply_capture(board(s.t2))
     s.set_format("FFA")
     assert finishes(s) == placed(NAMES[::-1])

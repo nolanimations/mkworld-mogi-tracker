@@ -698,12 +698,26 @@
   }
 
   function connect() {
+    let ready = false, pending = null;
+    function receive(next) {
+      if (!ready) {
+        pending = next;
+        return;
+      }
+      state = next;
+      draw();
+    }
+    fontsReady().then(() => {
+      ready = true;
+      if (pending) receive(pending);
+      pending = null;
+    });
     if (new URLSearchParams(location.search).has("once")) {
-      fetch("/api/state").then((r) => r.json()).then((st) => { state = st; draw(); });
+      fetch("/api/state").then((r) => r.json()).then(receive);
       return;
     }
     const stream = new EventSource("/api/events");
-    stream.onmessage = (e) => { state = JSON.parse(e.data); draw(); };
+    stream.onmessage = (e) => receive(JSON.parse(e.data));
   }
 
   const fontsReady = () => Promise.all(["italic 20px MKRace", "20px MKFallback", "20px MKScore"]
@@ -798,5 +812,5 @@
   $("btn-report").addEventListener("click", () => post("report"));
   $("btn-licences").addEventListener("click", () => post("open_licences"));
 
-  fontsReady().then(connect);
+  connect();
 })();

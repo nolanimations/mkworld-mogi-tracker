@@ -44,7 +44,7 @@ def make_controller(monkeypatch, session=None):
     return c
 
 
-def test_an_unfinished_mogi_is_offered_after_a_restart(monkeypatch):
+def test_resume_unfinished_mogi(monkeypatch):
     c = make_controller(monkeypatch, played(5))
     c._save_mogi()
     again = make_controller(monkeypatch)
@@ -57,7 +57,7 @@ def test_an_unfinished_mogi_is_offered_after_a_restart(monkeypatch):
     assert again.session.race_info() == played(6).race_info()
 
 
-def test_a_finished_old_or_empty_mogi_is_not_offered(monkeypatch):
+def test_skip_ineligible_saves(monkeypatch):
     for session in (played(12), places_session.Session(12, "6v6")):
         make_controller(monkeypatch, session)._save_mogi()
         assert make_controller(monkeypatch)._unfinished_mogi() is None
@@ -72,11 +72,11 @@ def test_a_finished_old_or_empty_mogi_is_not_offered(monkeypatch):
     assert make_controller(monkeypatch)._unfinished_mogi() is None
 
 
-def test_the_offer_survives_until_something_is_captured(monkeypatch):
+def test_keep_resume_until_capture(monkeypatch):
     make_controller(monkeypatch, played(5))._save_mogi()
     c = make_controller(monkeypatch)
     c.resume = c._unfinished_mogi()
-    c.act("typing", {"on": True})
+    c.act("dismiss_updated", {})
     assert records.load_mogi(c.settings["scoring"])[0].race_info()["number"] == 5
     monkeypatch.setattr(c, "_copy_scores", lambda: "", raising=False)
     c._apply(board(1), 12, True)                       # a new mogi started instead
@@ -84,7 +84,43 @@ def test_the_offer_survives_until_something_is_captured(monkeypatch):
     assert c.resume is None and records.load_mogi(c.settings["scoring"])[0].race_info()["number"] == 1
 
 
-def test_saying_no_keeps_the_new_mogi(monkeypatch):
+def test_typing_only_blocks_hotkey(monkeypatch):
+    c = make_controller(monkeypatch)
+    calls = []
+    c._save_mogi = lambda: calls.append("save")
+    c.changed = lambda: calls.append("changed")
+    assert c.act("typing", {"on": True}) == {"ok": True}
+    assert c.typing and not c.capture()
+    assert c.act("typing", {"on": False}) == {"ok": True}
+    assert not c.typing and not calls
+
+
+def test_discovery_leaves_scores_unlocked(monkeypatch):
+    c = make_controller(monkeypatch)
+    entered, finish = threading.Event(), threading.Event()
+    calls = []
+    c._save_mogi = lambda: calls.append("save")
+    c.changed = lambda: calls.append("changed")
+
+    def cameras():
+        entered.set()
+        finish.wait(5)
+        return ["Camera"]
+
+    monkeypatch.setattr(controller.capture, "cameras", cameras)
+    worker = threading.Thread(target=lambda: calls.append(c.act("cameras", {})))
+    worker.start()
+    try:
+        assert entered.wait(2)
+        assert c.lock.acquire(blocking=False)
+        c.lock.release()
+    finally:
+        finish.set()
+        worker.join(2)
+    assert calls == ["changed", {"ok": True, "cameras": ["Camera"]}]
+
+
+def test_decline_resume(monkeypatch):
     make_controller(monkeypatch, played(5))._save_mogi()
     c = make_controller(monkeypatch)
     c.resume = c._unfinished_mogi()
@@ -93,7 +129,7 @@ def test_saying_no_keeps_the_new_mogi(monkeypatch):
 
 
 # captures and journal
-def test_only_the_last_captures_are_kept(monkeypatch):
+def test_capture_retention_limit(monkeypatch):
     c = make_controller(monkeypatch)
     for i in range(records.KEEP + 4):
         c._keep_capture([frame(i), frame(i), frame(i)], {"lobby": 12, "players": board(1)})
@@ -106,7 +142,7 @@ def test_only_the_last_captures_are_kept(monkeypatch):
     assert min(e["capture"] for e in json.loads((folder / "journal.json").read_text("utf-8"))) == 4
 
 
-def test_a_24p_capture_keeps_the_frame_furthest_down_the_board_not_the_last(monkeypatch):
+def test_24p_keep_deepest_frame(monkeypatch):
     c = make_controller(monkeypatch)
     rows = lambda *ranks: [{"rank": r} for r in ranks]
     bottom = records_ocr_deepest([rows(1, 2, 12), rows(11, 12, 24), rows(1, 2, 12), []])
@@ -126,7 +162,7 @@ def Image_open(path):
     return Image.open(path)
 
 
-def test_the_journal_has_what_changed_the_scores(monkeypatch):
+def test_journal_score_changes(monkeypatch):
     c = make_controller(monkeypatch)
     c._keep_capture([frame(0)], {"lobby": 12, "players": board(1)})
     c.session.apply_capture(board(1))
@@ -140,7 +176,7 @@ def test_the_journal_has_what_changed_the_scores(monkeypatch):
 
 
 # reports
-def test_a_report_has_the_captures_journal_standings_and_a_private_log(monkeypatch, tmp_path):
+def test_report_contents_and_privacy(monkeypatch, tmp_path):
     monkeypatch.setattr(records, "_downloads", lambda: tmp_path)
     monkeypatch.setattr(records, "reveal", lambda path: None)
     c = make_controller(monkeypatch, played(3))
@@ -164,7 +200,7 @@ def test_a_report_has_the_captures_journal_standings_and_a_private_log(monkeypat
         assert "port" not in used and "hotkey" not in used and used["format"] == c.settings["format"]
 
 
-def test_a_moved_player_is_saved_with_the_mogi(monkeypatch):
+def test_save_player_move(monkeypatch):
     c = make_controller(monkeypatch, played(5))
     row, other = c.session.standings()[:2]
     who = row["members"][0]

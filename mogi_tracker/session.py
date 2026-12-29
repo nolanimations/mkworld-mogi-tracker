@@ -96,33 +96,54 @@ def _placings(gains, races):
     ({id: extra}) they lead to. None if there are too many ways to go through"""
     if races > PLACINGS_MAX_RACES:
         return None
-    combos = {i: [c for c in itertools.product(TABLE_11P, repeat=races) if sum(c) == g] for i, g in gains.items()}
-    order = sorted(gains, key=lambda i: len(combos[i]))
-    used, pick, found, nodes = [set() for _ in range(races)], {}, [], [0]
+    # One bit per possible sequence of scores
+    by_total = dict.fromkeys(gains.values(), 0)
+    by_score = collections.defaultdict(int)
+    choices = []
+    for scores in itertools.product(TABLE_11P, repeat=races):
+        total = sum(scores)
+        if total in by_total:
+            bit = 1 << len(choices)
+            by_total[total] |= bit
+            for key in enumerate(scores):
+                by_score[key] |= bit
+            choices.append(scores)
 
-    def go(n):
+    conflicts, extras = [], []
+    for scores in choices:
+        mask = 0
+        for key in enumerate(scores):
+            mask |= by_score[key]
+        conflicts.append(mask)
+        extras.append(sum(_EXTRA_11P.get(x, 0) for x in scores))
+
+    order = sorted(gains, key=lambda i: by_total[gains[i]].bit_count())
+    options = [by_total[gains[i]] for i in order]
+    pick = [0] * len(order)
+    found, seen, nodes = [], set(), 0
+
+    def go(n, blocked):
+        nonlocal nodes
         if n == len(order):
-            extra = {i: sum(_EXTRA_11P.get(x, 0) for x in c) for i, c in pick.items()}
-            extra = {i: e for i, e in extra.items() if e}
-            if extra not in found:
-                found.append(extra)
+            result = tuple(pick)
+            if result not in seen:
+                seen.add(result)
+                found.append({i: e for i, e in zip(order, result) if e})
             return
-        nodes[0] += 1
-        if nodes[0] > PLACINGS_BUDGET:
+        nodes += 1
+        if nodes > PLACINGS_BUDGET:
             raise _TooMany
-        i = order[n]
-        for c in combos[i]:
-            if all(c[r] not in used[r] for r in range(races)):
-                for r in range(races):
-                    used[r].add(c[r])
-                pick[i] = c
-                go(n + 1)
-                for r in range(races):
-                    used[r].discard(c[r])
-        pick.pop(i, None)
+        # Visit the lowest bit first to keep product order and the same budget cutoff
+        available = options[n] & ~blocked
+        while available:
+            bit = available & -available
+            available ^= bit
+            index = bit.bit_length() - 1
+            pick[n] = extras[index]
+            go(n + 1, blocked | conflicts[index])
 
     try:
-        go(0)
+        go(0, 0)
     except _TooMany:
         return None
     return found
