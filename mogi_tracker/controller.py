@@ -14,6 +14,7 @@ from . import session as places_session, session_classic
 log = logging.getLogger(__name__)
 
 MIN_SHARE = 2   # a capture counts only if at least 1/MIN_SHARE of the room was read
+DONATE = "https://ko-fi.com/nolanimations"
 LOW_RES = 1080  # a camera picture under this many lines: 24p tends to fail (720p recordings did)
 
 
@@ -713,6 +714,9 @@ class Controller:
         for name in ("THIRD_PARTY_NOTICES.txt", "LICENSE"):
             if (root / name).is_file():
                 os.startfile(root / name)   # noqa S606
+
+    def _do_donate(self, _):
+        webbrowser.open(DONATE)
 
     def _do_cameras(self, _):
         try:

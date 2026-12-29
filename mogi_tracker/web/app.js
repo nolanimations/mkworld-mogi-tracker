@@ -810,6 +810,7 @@
   $("btn-overlay-folder").addEventListener("click", () => post("open_overlay_folder"));
   $("btn-last").addEventListener("click", () => post("open_folder"));
   $("btn-report").addEventListener("click", () => post("report"));
+  $("btn-donate").addEventListener("click", () => post("donate"));
   $("btn-licences").addEventListener("click", () => post("open_licences"));
 
   connect();
