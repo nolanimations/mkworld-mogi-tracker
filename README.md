@@ -152,19 +152,14 @@ To build the exe (still needs the model):
 
 ## OCR model
 
-The text recognizer that reads the results board is not in this repository. It is
-built into the release, so you don't need to do anything to use the app.
+The text recognizer that reads the results isn't in this repository specifically.
 
-If you want to run the tracker from source, or have another use for the model, you can ask for it on my
-Discord: **@nolanimations**. It is shared on request only. Please do not redistribute it or use it in other
-projects without asking first (see [LICENSE](LICENSE)). It is PaddleOCR's PP-OCRv4 Japanese text recognizer, fine-tuned
-on synthetic text, no game files included. The training text was rendered in the game's typefaces so the
-model learns to read the board, but no font data is contained in the model or the app.
+If you want to run the tracker from source, or have another use for the model, you can contact me on Discord **@nolanimations**. I will only share it on requuest, please do not redistribute it or use it in other
+projects without asking first (see [LICENSE](LICENSE)). I'm using PaddleOCR's PP-OCRv4 Japanese text recognizer, fine-tuned
+on synthetic text.
 
 ## Licence
 
-The code is under the [MIT licence](LICENSE). The two bundled fonts and the OCR model have their own terms, also listed there, 
-and the part of the model that comes from PaddleOCR stays under the Apache License 2.0.
+The code is under the [MIT licence](LICENSE).
 
-This is a fan-made tool. It is not affiliated with or endorsed by Nintendo. Mario Kart is a trademark of Nintendo.
-No game files are included.
+This project is NOT affiliated with or endorsed by Nintendo. Mario Kart is a trademark of Nintendo.
