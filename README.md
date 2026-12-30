@@ -142,6 +142,10 @@ To build the exe (still needs the model):
 .\build\build.ps1
 ```
 
+# Donate
+
+Mario Kart World Mogi Tracker took over a year to make, if you'd like to support my work you can do so [here](https://ko-fi.com/nolanimations)!
+
 ## Credits
 
 - Racers Delight font by @ImWhoreHay.
