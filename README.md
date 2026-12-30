@@ -150,6 +150,13 @@ To build the exe (still needs the model):
 - The text recognizer is built on [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)'s PP-OCRv4 model, under the
   Apache License 2.0 (see `third_party/PaddleOCR-LICENSE.txt`)
 
+### Testers
+
+- Lorone
+- aqua
+- Woofle
+Thank you to testers for your bug reports and suggestions, without you all this project would've taken waaaay longer! If you've tested Mogi Tracker and would like to be mentioned here, please DM me!
+
 ## OCR model
 
 The text recognizer that reads the results isn't in this repository specifically.
