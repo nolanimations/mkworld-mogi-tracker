@@ -250,15 +250,18 @@ def crop_field(img, kind, top, team=False):
     if y0 < 0 or y0 + CROP_H > img.shape[0]:
         return None
     crop = img[y0:y0 + CROP_H, x0:x1]
-    return white_text(crop) if team and dark_text_row(crop, kind) else crop
+    return white_text(crop) if team and kind != "gain" and dark_text_row(crop, kind) else crop
 
 
 def rank_at(img, top, team=False):
     crop = crop_field(img, "rank", top, team)
     if crop is None:
         return None
-    rank = parse_int(get_reader().recognise([crop])[0][0])
-    return rank if rank is not None and 1 <= rank <= 24 else None
+    crops = [crop]
+    if team:    # team mode fix thing sorry im tired
+        crops.append(crop_field(img, "rank", top))
+    ranks = [parse_int(text) for text, _ in get_reader().recognise(crops)]
+    return next((r for r in ranks if r is not None and 1 <= r <= 24), None)
 
 
 def team_board(img, tops):

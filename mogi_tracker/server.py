@@ -198,7 +198,7 @@ RUN = secrets.token_hex(4)
 
 def _is_ours(port) -> bool:
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=1) as r:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=5) as r:
             return json.loads(r.read()).get("app") == APP_NAME
     except Exception:
         return False

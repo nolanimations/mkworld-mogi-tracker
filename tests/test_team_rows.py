@@ -43,3 +43,22 @@ def test_preserve_white_text_on_yellow():
     yellow, white, shadow = (20, 200, 235), (250, 250, 250), (20, 120, 150)
     assert not ocr.dark_text_row(row(yellow, "N", white, outline_bgr=shadow), "name")
     assert not ocr.dark_text_row(row(yellow, "Nolanimati", white, outline_bgr=shadow), "name")
+
+
+def test_ignore_gain_and_rank_shadows(monkeypatch):
+    img = np.zeros((1080, 1920, 3), np.uint8)
+    crop = row((150, 200, 80), "15", (130, 220, 225), outline_bgr=(90, 130, 40))
+    for kind in ("gain", "rank"):
+        x0, x1 = ocr.FIELD_CROPS[kind]
+        img[:ocr.CROP_H, x0:x1] = crop[:, :x1 - x0]
+        assert ocr.dark_text_row(crop[:, :x1 - x0], kind)
+    top = -ocr.CROP_TOP_IN_ROW
+    plain = ocr.crop_field(img, "rank", top)
+    assert (ocr.crop_field(img, "gain", top, team=True) == ocr.crop_field(img, "gain", top)).all()
+
+    class Reader:
+        def recognise(self, crops):
+            return [("1", 1.0) if (c == plain).all() else ("", 0.0) for c in crops]
+
+    monkeypatch.setattr(ocr, "get_reader", Reader)
+    assert ocr.rank_at(img, top, team=True) == 1

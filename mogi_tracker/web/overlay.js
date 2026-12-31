@@ -72,19 +72,15 @@
   }
 
   const LIST_PAGE = 12;
+  const RAIL_SHAPE = 0.45;
 
   function fitList(list) {
     if (!list) return;
-    const modes = root.querySelector(".rail") ? ["rail", "strip"] : [null];
-    let pick = null;
-    for (const mode of modes) {
-      const m = measureList(list, mode);
-      if (!pick || m.s > pick.s) pick = { ...m, mode };
-    }
-    if (pick.mode) root.dataset.tracks = pick.mode;
-    root.style.width = `${innerWidth / pick.s}px`;
-    list.style.width = `${innerWidth / pick.s - pick.frame}px`;
-    root.style.transform = `scale(${pick.s})`;
+    const mode = !root.querySelector(".rail") ? null : innerWidth / innerHeight >= RAIL_SHAPE ? "rail" : "strip";
+    const { s, frame } = measureList(list, mode);
+    root.style.width = `${innerWidth / s}px`;
+    list.style.width = `${innerWidth / s - frame}px`;
+    root.style.transform = `scale(${s})`;
   }
 
   function measureList(list, mode) {
