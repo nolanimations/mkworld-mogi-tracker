@@ -159,6 +159,7 @@ Mario Kart World Mogi Tracker took over a year to make, if you'd like to support
 - Lorone
 - aqua
 - Woofle
+- Minh
 
 Thank you to testers for your bug reports and suggestions, without you all this project would've taken waaaay longer! If you've tested Mogi Tracker and would like to be mentioned here, please DM me!
 
